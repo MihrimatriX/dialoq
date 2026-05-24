@@ -2,14 +2,18 @@ import React, { useState, useEffect, useRef, useCallback } from 'react';
 import { StyleSheet, Text, View, TouchableOpacity, Alert } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { WebView } from 'react-native-webview';
+import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { Audio } from 'expo-av';
 import { Colors, Spacing, Typography } from '../theme/colors';
 import { useApp } from '../context/AppContext';
 import AudioVisualizer from '../components/AudioVisualizer';
 import ScreenWrapper from '../components/ScreenWrapper';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation/AppNavigator';
 
-const getCallHtml = (roomId, partnerId, isInitiator) => `
+type CallScreenProps = NativeStackScreenProps<RootStackParamList, 'CallScreen'>;
+
+const getCallHtml = (roomId: string | null, partnerId: string | undefined, isInitiator: boolean | undefined): string => `
 <!DOCTYPE html>
 <html>
 <head>
@@ -177,7 +181,7 @@ const getCallHtml = (roomId, partnerId, isInitiator) => `
 </html>
 `;
 
-export default function CallScreen({ navigation }) {
+export default function CallScreen({ navigation }: CallScreenProps) {
   const {
     callState,
     endMatchCall,
@@ -203,10 +207,10 @@ export default function CallScreen({ navigation }) {
     audioConnected,
   } = callState;
 
-  const [isSpeakerOn, setIsSpeakerOn] = useState(true);
-  const webViewRef = useRef(null);
+  const [isSpeakerOn, setIsSpeakerOn] = useState<boolean>(true);
+  const webViewRef = useRef<WebView>(null);
 
-  const forwardSignalToWebView = useCallback((payload) => {
+  const forwardSignalToWebView = useCallback((payload: any) => {
     const script = `
       if (window.handleRemoteSignal) {
         window.handleRemoteSignal(${JSON.stringify(payload)});
@@ -246,23 +250,6 @@ export default function CallScreen({ navigation }) {
       }
     }
     setupAudio();
-  }, []);
-
-  useEffect(() => {
-    async function updateSpeaker() {
-      try {
-        await Audio.setAudioModeAsync({
-          allowsRecordingIOS: true,
-          playsInSilentModeIOS: true,
-          playThroughEarpieceAndroid: !isSpeakerOn,
-          shouldDuckAndroid: true,
-          staysActiveInBackground: false,
-        });
-      } catch (err) {
-        console.error('Speaker mode error:', err);
-      }
-    }
-    updateSpeaker();
   }, [isSpeakerOn]);
 
   useEffect(() => {
@@ -281,7 +268,7 @@ export default function CallScreen({ navigation }) {
     }
 
     if (timeLeft <= 0 && status === 'connected') {
-      endMatchCall(callRoomId);
+      if (callRoomId) endMatchCall(callRoomId);
       Alert.alert(
         'Süre Bitti',
         'Görüşme süresi sona erdi.',
@@ -302,7 +289,7 @@ export default function CallScreen({ navigation }) {
     return () => clearInterval(timerInterval);
   }, [timeLeft, status, callRoomId, endMatchCall, navigation, setCallState]);
 
-  const handleWebViewMessage = (event) => {
+  const handleWebViewMessage = (event: WebViewMessageEvent) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
 
@@ -319,11 +306,11 @@ export default function CallScreen({ navigation }) {
   };
 
   const handleEndCall = () => {
-    endMatchCall(callRoomId);
+    if (callRoomId) endMatchCall(callRoomId);
     navigation.goBack();
   };
 
-  const formatTime = (seconds) => {
+  const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
     return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
@@ -350,20 +337,20 @@ export default function CallScreen({ navigation }) {
       <View style={styles.glowOrbSecondary} />
 
       <WebView
-        ref={webViewRef}
-        source={{ html: htmlContent, baseUrl: 'http://localhost' }}
-        style={styles.hiddenWebView}
-        originWhitelist={['*']}
-        allowsInlineMediaPlayback
-        mediaPlaybackRequiresUserAction={false}
-        domStorageEnabled
-        javaScriptEnabled
-        androidMicrophonePermissionGranted
-        mediaCapturePermissionGrantType="grant"
-        onPermissionRequest={(event) => {
-          event.nativeEvent.request.grant(event.nativeEvent.request.resources);
-        }}
-        onMessage={handleWebViewMessage}
+        {...({
+          ref: webViewRef,
+          source: { html: htmlContent, baseUrl: 'http://localhost' },
+          style: styles.hiddenWebView,
+          originWhitelist: ['*'],
+          allowsInlineMediaPlayback: true,
+          mediaPlaybackRequiresUserAction: false,
+          domStorageEnabled: true,
+          javaScriptEnabled: true,
+          onPermissionRequest: (event: any) => {
+            event.nativeEvent.request.grant(event.nativeEvent.request.resources);
+          },
+          onMessage: handleWebViewMessage,
+        } as any)}
       />
 
       <View style={styles.header}>
@@ -428,7 +415,7 @@ export default function CallScreen({ navigation }) {
         <View style={styles.actionButtonsRow}>
           <TouchableOpacity
             style={[styles.actionBtn, styles.extendBtn]}
-            onPress={() => extendMatchCall(callRoomId)}
+            onPress={() => callRoomId && extendMatchCall(callRoomId)}
             disabled={!audioConnected}
           >
             <Ionicons name="time-outline" size={20} color="#fff" />
@@ -440,7 +427,7 @@ export default function CallScreen({ navigation }) {
               styles.actionBtn,
               friendStatus === 'added' ? styles.friendAddedBtn : styles.friendBtn,
             ]}
-            onPress={() => sendFriendRequest(callRoomId)}
+            onPress={() => callRoomId && sendFriendRequest(callRoomId)}
             disabled={!audioConnected || friendStatus === 'requested' || friendStatus === 'added'}
           >
             <Ionicons
@@ -460,7 +447,7 @@ export default function CallScreen({ navigation }) {
         <View style={styles.mediaControlsRow}>
           <TouchableOpacity
             style={[styles.mediaBtn, isMuted && styles.mediaBtnActive]}
-            onPress={() => toggleMuteState(callRoomId, !isMuted)}
+            onPress={() => callRoomId && toggleMuteState(callRoomId, !isMuted)}
           >
             <Ionicons
               name={isMuted ? 'mic-off' : 'mic'}

@@ -3,13 +3,19 @@ import { StyleSheet, Text, TouchableOpacity, Animated, View } from 'react-native
 import { LinearGradient } from 'expo-linear-gradient';
 import { Colors } from '../theme/colors';
 
-export default function GlowButton({ onPress, title, isMatching }) {
+interface GlowButtonProps {
+  onPress: () => void;
+  title: string;
+  isMatching: boolean;
+}
+
+export default function GlowButton({ onPress, title, isMatching }: GlowButtonProps) {
   const pulseAnim1 = useRef(new Animated.Value(1)).current;
   const pulseAnim2 = useRef(new Animated.Value(1)).current;
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    let pulseSequence;
+    let pulseSequence: Animated.CompositeAnimation | undefined;
     
     if (isMatching) {
       // Loop pulse animation

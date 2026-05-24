@@ -6,10 +6,27 @@ import { Colors, Spacing, Typography } from '../theme/colors';
 import { useApp } from '../context/AppContext';
 import GlowButton from '../components/GlowButton';
 import ScreenWrapper from '../components/ScreenWrapper';
+import { CompositeNavigationProp } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList, TabParamList } from '../navigation/AppNavigator';
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+type MatchScreenNavigationProp = CompositeNavigationProp<
+  BottomTabNavigationProp<TabParamList, 'Match'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
 
-const FILTERS = [
+interface MatchScreenProps {
+  navigation: MatchScreenNavigationProp;
+}
+
+interface FilterOption {
+  id: string;
+  name: string;
+  emoji: string;
+}
+
+const FILTERS: FilterOption[] = [
   { id: 'all', name: 'Herhangi Biri', emoji: '👥' },
   { id: 'dev', name: 'Software Developer', emoji: '💻' },
   { id: 'design', name: 'UI/UX Designer', emoji: '🎨' },
@@ -19,7 +36,7 @@ const FILTERS = [
   { id: 'artist', name: 'Artist', emoji: '🎭' }
 ];
 
-export default function MatchScreen({ navigation }) {
+export default function MatchScreen({ navigation }: MatchScreenProps) {
   const { 
     user, 
     joinMatchQueue, 
@@ -31,13 +48,13 @@ export default function MatchScreen({ navigation }) {
     rejectProposedMatch
   } = useApp();
 
-  const [selectedFilter, setSelectedFilter] = useState(FILTERS[0]);
-  const [isMatching, setIsMatching] = useState(false);
-  const [statusText, setStatusText] = useState('Eşleşmek için butona dokunun');
+  const [selectedFilter, setSelectedFilter] = useState<FilterOption>(FILTERS[0]);
+  const [isMatching, setIsMatching] = useState<boolean>(false);
+  const [statusText, setStatusText] = useState<string>('Eşleşmek için butona dokunun');
   
   // Match Proposal Approval State
-  const [proposalTimeLeft, setProposalTimeLeft] = useState(10);
-  const [isApproved, setIsApproved] = useState(false);
+  const [proposalTimeLeft, setProposalTimeLeft] = useState<number>(10);
+  const [isApproved, setIsApproved] = useState<boolean>(false);
 
   // Monitor real matchApproved event
   useEffect(() => {
@@ -52,11 +69,11 @@ export default function MatchScreen({ navigation }) {
       // Clear matchData immediately so returning doesn't re-trigger navigation
       setMatchData(null);
     }
-  }, [matchData]);
+  }, [matchData, navigation, setMatchData]);
 
   // Monitor Match Proposals
   useEffect(() => {
-    let timer;
+    let timer: NodeJS.Timeout;
     if (proposalData) {
       setProposalTimeLeft(10);
       setIsApproved(false);
@@ -78,7 +95,7 @@ export default function MatchScreen({ navigation }) {
     return () => {
       if (timer) clearInterval(timer);
     };
-  }, [proposalData]);
+  }, [proposalData, rejectProposedMatch]);
 
   const handleMatchPress = () => {
     if (isMatching) {
@@ -94,12 +111,16 @@ export default function MatchScreen({ navigation }) {
   };
 
   const handleAcceptProposal = () => {
-    setIsApproved(true);
-    approveProposedMatch(proposalData.proposedMatchId);
+    if (proposalData) {
+      setIsApproved(true);
+      approveProposedMatch(proposalData.proposedMatchId);
+    }
   };
 
   const handleRejectProposal = () => {
-    rejectProposedMatch(proposalData.proposedMatchId);
+    if (proposalData) {
+      rejectProposedMatch(proposalData.proposedMatchId);
+    }
   };
 
   return (

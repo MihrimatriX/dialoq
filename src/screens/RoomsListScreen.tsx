@@ -11,13 +11,26 @@ import {
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect } from '@react-navigation/native';
+import { useFocusEffect, CompositeNavigationProp } from '@react-navigation/native';
+import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Colors, Spacing, Typography } from '../theme/colors';
-import { useApp } from '../context/AppContext';
+import { useApp, Topic } from '../context/AppContext';
 import ScreenWrapper from '../components/ScreenWrapper';
+import { RootStackParamList, TabParamList } from '../navigation/AppNavigator';
+import { VoiceRoom } from '../types';
 
-const DEFAULT_TOPICS = [
+type RoomsListScreenNavigationProp = CompositeNavigationProp<
+  BottomTabNavigationProp<TabParamList, 'Rooms'>,
+  NativeStackNavigationProp<RootStackParamList>
+>;
+
+interface RoomsListScreenProps {
+  navigation: RoomsListScreenNavigationProp;
+}
+
+const DEFAULT_TOPICS: Topic[] = [
   { id: 'tech', label: 'Teknoloji', emoji: '💻' },
   { id: 'career', label: 'Kariyer', emoji: '🚀' },
   { id: 'design', label: 'Tasarım', emoji: '🎨' },
@@ -26,7 +39,7 @@ const DEFAULT_TOPICS = [
   { id: 'startup', label: 'Girişimcilik', emoji: '💡' },
 ];
 
-export default function RoomsListScreen({ navigation }) {
+export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
   const {
     user,
     voiceRooms,
@@ -36,10 +49,10 @@ export default function RoomsListScreen({ navigation }) {
     joinVoiceRoom,
   } = useApp();
 
-  const [showCreateModal, setShowCreateModal] = useState(false);
-  const [roomTitle, setRoomTitle] = useState('');
-  const [selectedTopic, setSelectedTopic] = useState(DEFAULT_TOPICS[0]);
-  const [refreshing, setRefreshing] = useState(false);
+  const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
+  const [roomTitle, setRoomTitle] = useState<string>('');
+  const [selectedTopic, setSelectedTopic] = useState<Topic>(DEFAULT_TOPICS[0]);
+  const [refreshing, setRefreshing] = useState<boolean>(false);
   const insets = useSafeAreaInsets();
 
   const topics = roomTopics.length > 0 ? roomTopics : DEFAULT_TOPICS;
@@ -64,12 +77,12 @@ export default function RoomsListScreen({ navigation }) {
     navigation.navigate('RoomScreen');
   };
 
-  const handleJoinRoom = (roomId) => {
+  const handleJoinRoom = (roomId: string) => {
     joinVoiceRoom(roomId);
     navigation.navigate('RoomScreen');
   };
 
-  const renderRoomCard = ({ item }) => {
+  const renderRoomCard = ({ item }: { item: VoiceRoom }) => {
     const speakerCount = item.activeSpeakers?.length || 0;
     const listenerCount = item.listenersCount || 0;
 

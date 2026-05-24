@@ -4,11 +4,21 @@ import { Colors } from '../theme/colors';
 
 const DEFAULT_BAR_COUNT = 7;
 
-export default function AudioVisualizer({ isActive = true, color = Colors.primary, barCount = DEFAULT_BAR_COUNT }) {
+interface AudioVisualizerProps {
+  isActive?: boolean;
+  color?: string;
+  barCount?: number;
+}
+
+export default function AudioVisualizer({ 
+  isActive = true, 
+  color = Colors.primary, 
+  barCount = DEFAULT_BAR_COUNT 
+}: AudioVisualizerProps) {
   const anims = useRef(Array.from({ length: barCount }, () => new Animated.Value(0.2))).current;
 
   useEffect(() => {
-    let animations = [];
+    let animations: Animated.CompositeAnimation[] = [];
 
     if (isActive) {
       animations = anims.map((anim, index) => {
@@ -41,7 +51,7 @@ export default function AudioVisualizer({ isActive = true, color = Colors.primar
     return () => {
       animations.forEach(anim => anim.stop());
     };
-  }, [isActive]);
+  }, [isActive, anims]);
 
   return (
     <View style={styles.container}>

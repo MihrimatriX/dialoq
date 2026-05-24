@@ -19,7 +19,14 @@ import ScreenWrapper from '../components/ScreenWrapper';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-const PROFESSIONS = [
+interface Profession {
+  id: string;
+  name: string;
+  icon: keyof typeof Ionicons.glyphMap;
+  emoji: string;
+}
+
+const PROFESSIONS: Profession[] = [
   { id: 'dev', name: 'Software Developer', icon: 'code-slash', emoji: '💻' },
   { id: 'design', name: 'UI/UX Designer', icon: 'color-palette', emoji: '🎨' },
   { id: 'doc', name: 'Doctor', icon: 'medical', emoji: '🩺' },
@@ -29,7 +36,13 @@ const PROFESSIONS = [
   { id: 'student', name: 'Student', icon: 'school', emoji: '🎓' },
 ];
 
-const FEATURES = [
+interface Feature {
+  icon: keyof typeof Ionicons.glyphMap;
+  label: string;
+  color: string;
+}
+
+const FEATURES: Feature[] = [
   { icon: 'flash', label: 'Anında Eşleş', color: Colors.accent },
   { icon: 'mic', label: 'Sesli Sohbet', color: Colors.primary },
   { icon: 'radio', label: 'Canlı Odalar', color: Colors.secondary },
@@ -37,14 +50,14 @@ const FEATURES = [
 
 export default function OnboardingScreen() {
   const { completeOnboarding } = useApp();
-  const [step, setStep] = useState(0);
-  const [name, setName] = useState('');
-  const [selectedProf, setSelectedProf] = useState(PROFESSIONS[0]);
-  const [bio, setBio] = useState('');
-  const [avatar, setAvatar] = useState('💻');
+  const [step, setStep] = useState<number>(0);
+  const [name, setName] = useState<string>('');
+  const [selectedProf, setSelectedProf] = useState<Profession>(PROFESSIONS[0]);
+  const [bio, setBio] = useState<string>('');
+  const [avatar, setAvatar] = useState<string>('💻');
   const fadeAnim = useRef(new Animated.Value(1)).current;
 
-  const animateStep = (nextStep) => {
+  const animateStep = (nextStep: number) => {
     Animated.sequence([
       Animated.timing(fadeAnim, { toValue: 0, duration: 150, useNativeDriver: true }),
       Animated.timing(fadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }),
@@ -65,7 +78,7 @@ export default function OnboardingScreen() {
     });
   };
 
-  const handleProfessionSelect = (prof) => {
+  const handleProfessionSelect = (prof: Profession) => {
     setSelectedProf(prof);
     setAvatar(prof.emoji);
   };

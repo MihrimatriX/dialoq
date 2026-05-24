@@ -14,8 +14,14 @@ import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, Typography } from '../theme/colors';
 import { useApp } from '../context/AppContext';
 import ScreenWrapper from '../components/ScreenWrapper';
+import { Friend } from '../types';
 
-const PROFESSIONS = [
+interface ProfessionOption {
+  name: string;
+  emoji: string;
+}
+
+const PROFESSIONS: ProfessionOption[] = [
   { name: 'Software Developer', emoji: '💻' },
   { name: 'UI/UX Designer', emoji: '🎨' },
   { name: 'Doctor', emoji: '🩺' },
@@ -28,11 +34,11 @@ const PROFESSIONS = [
 export default function ProfileScreen() {
   const { user, updateProfile, friends } = useApp();
   
-  const [name, setName] = useState(user.name);
-  const [selectedProf, setSelectedProf] = useState(user.profession);
-  const [bio, setBio] = useState(user.bio);
-  const [avatar, setAvatar] = useState(user.avatar);
-  const [isEditing, setIsEditing] = useState(false);
+  const [name, setName] = useState<string>(user.name);
+  const [selectedProf, setSelectedProf] = useState<string>(user.profession);
+  const [bio, setBio] = useState<string>(user.bio);
+  const [avatar, setAvatar] = useState<string>(user.avatar);
+  const [isEditing, setIsEditing] = useState<boolean>(false);
 
   const handleSave = () => {
     if (!name.trim()) {
@@ -49,12 +55,12 @@ export default function ProfileScreen() {
     Alert.alert('Başarılı', 'Profiliniz güncellendi.');
   };
 
-  const handleProfessionChange = (prof) => {
+  const handleProfessionChange = (prof: ProfessionOption) => {
     setSelectedProf(prof.name);
     setAvatar(prof.emoji); // Suggest default emoji
   };
 
-  const renderFriendItem = ({ item, index }) => (
+  const renderFriendItem = ({ item, index }: { item: Friend; index: number }) => (
     <View style={styles.friendCard} key={`${item.name}-${index}`}>
       <View style={styles.friendAvatar}>
         <Text style={styles.friendEmoji}>{item.avatar}</Text>

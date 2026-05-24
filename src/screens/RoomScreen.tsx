@@ -7,7 +7,7 @@ import {
   ScrollView,
   Alert,
 } from 'react-native';
-import { WebView } from 'react-native-webview';
+import { WebView, WebViewMessageEvent } from 'react-native-webview';
 import { Audio } from 'expo-av';
 import { Ionicons } from '@expo/vector-icons';
 import { Colors, Spacing, Typography } from '../theme/colors';
@@ -15,8 +15,20 @@ import { useApp } from '../context/AppContext';
 import ScreenWrapper from '../components/ScreenWrapper';
 import AudioVisualizer from '../components/AudioVisualizer';
 import { getRoomWebRtcHtml } from '../utils/roomWebRtcHtml';
+import { NativeStackScreenProps } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation/AppNavigator';
+import { RoomParticipant } from '../types';
 
-function ParticipantAvatar({ participant, isSpeaker, isMe, size = 72 }) {
+type RoomScreenProps = NativeStackScreenProps<RootStackParamList, 'RoomScreen'>;
+
+interface ParticipantAvatarProps {
+  participant: RoomParticipant;
+  isSpeaker: boolean;
+  isMe: boolean;
+  size?: number;
+}
+
+function ParticipantAvatar({ participant, isSpeaker, isMe, size = 72 }: ParticipantAvatarProps) {
   return (
     <View style={styles.participantItem}>
       <View
@@ -46,7 +58,7 @@ function ParticipantAvatar({ participant, isSpeaker, isMe, size = 72 }) {
   );
 }
 
-export default function RoomScreen({ navigation }) {
+export default function RoomScreen({ navigation }: RoomScreenProps) {
   const {
     user,
     socketId,
@@ -60,16 +72,16 @@ export default function RoomScreen({ navigation }) {
     subscribeRoomWebRTCSignals,
   } = useApp();
 
-  const webViewRef = useRef(null);
-  const [isMuted, setIsMuted] = useState(false);
-  const [audioReady, setAudioReady] = useState(false);
+  const webViewRef = useRef<WebView>(null);
+  const [isMuted, setIsMuted] = useState<boolean>(false);
+  const [audioReady, setAudioReady] = useState<boolean>(false);
 
   const isSpeaker = currentRoom?.activeSpeakers?.some((s) => s.id === socketId);
   const isListener = currentRoom?.listeners?.some((l) => l.id === socketId);
   const isHost = currentRoom?.activeSpeakers?.[0]?.id === socketId;
   const hasRaisedHand = currentRoom?.handRaises?.some((h) => h.id === socketId);
 
-  const forwardSignalToWebView = useCallback((payload) => {
+  const forwardSignalToWebView = useCallback((payload: any) => {
     const script = `
       if (window.handleRoomSignal) {
         window.handleRoomSignal(${JSON.stringify(payload)});
@@ -130,7 +142,7 @@ export default function RoomScreen({ navigation }) {
     }
   }, [roomError, navigation]);
 
-  const handleWebViewMessage = (event) => {
+  const handleWebViewMessage = (event: WebViewMessageEvent) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
       if (data.type === 'room-webrtc-signal') {
@@ -175,19 +187,19 @@ export default function RoomScreen({ navigation }) {
   return (
     <ScreenWrapper edges={['top', 'bottom', 'left', 'right']} style={styles.container}>
       <WebView
-        ref={webViewRef}
-        source={{ html: htmlContent, baseUrl: 'http://localhost' }}
-        style={styles.hiddenWebView}
-        originWhitelist={['*']}
-        allowsInlineMediaPlayback
-        mediaPlaybackRequiresUserAction={false}
-        javaScriptEnabled
-        androidMicrophonePermissionGranted
-        mediaCapturePermissionGrantType="grant"
-        onPermissionRequest={(event) => {
-          event.nativeEvent.request.grant(event.nativeEvent.request.resources);
-        }}
-        onMessage={handleWebViewMessage}
+        {...({
+          ref: webViewRef,
+          source: { html: htmlContent, baseUrl: 'http://localhost' },
+          style: styles.hiddenWebView,
+          originWhitelist: ['*'],
+          allowsInlineMediaPlayback: true,
+          mediaPlaybackRequiresUserAction: false,
+          javaScriptEnabled: true,
+          onPermissionRequest: (event: any) => {
+            event.nativeEvent.request.grant(event.nativeEvent.request.resources);
+          },
+          onMessage: handleWebViewMessage,
+        } as any)}
       />
 
       <View style={styles.topBar}>

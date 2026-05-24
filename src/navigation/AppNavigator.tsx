@@ -15,8 +15,22 @@ import CallScreen from '../screens/CallScreen';
 import RoomScreen from '../screens/RoomScreen';
 import ProfileScreen from '../screens/ProfileScreen';
 
-const RootStack = createNativeStackNavigator();
-const Tab = createBottomTabNavigator();
+// Navigation Parameter Lists
+export type RootStackParamList = {
+  Onboarding: undefined;
+  MainTabs: undefined;
+  CallScreen: undefined;
+  RoomScreen: undefined;
+};
+
+export type TabParamList = {
+  Match: undefined;
+  Rooms: undefined;
+  Profile: undefined;
+};
+
+const RootStack = createNativeStackNavigator<RootStackParamList>();
+const Tab = createBottomTabNavigator<TabParamList>();
 
 function MainTabs() {
   const insets = useSafeAreaInsets();

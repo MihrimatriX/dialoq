@@ -1,9 +1,18 @@
 import React, { useEffect, useRef } from 'react';
-import { StyleSheet, Text, Animated, Dimensions } from 'react-native';
+import { StyleSheet, Text, Animated } from 'react-native';
 
-const { height: SCREEN_HEIGHT } = Dimensions.get('window');
+export interface EmojiItem {
+  id: string;
+  symbol: string;
+  x: number;
+}
 
-function FloatingEmojiItem({ emoji, onComplete }) {
+interface FloatingEmojiItemProps {
+  emoji: EmojiItem;
+  onComplete: () => void;
+}
+
+function FloatingEmojiItem({ emoji, onComplete }: FloatingEmojiItemProps) {
   const animatedY = useRef(new Animated.Value(0)).current;
   const animatedX = useRef(new Animated.Value(0)).current;
   const animatedOpacity = useRef(new Animated.Value(1)).current;
@@ -53,7 +62,7 @@ function FloatingEmojiItem({ emoji, onComplete }) {
     Animated.parallel([riseAnim, swayAnim, fadeAnim]).start(() => {
       onComplete();
     });
-  }, []);
+  }, [animatedY, animatedX, animatedOpacity, onComplete]);
 
   return (
     <Animated.View
@@ -74,7 +83,12 @@ function FloatingEmojiItem({ emoji, onComplete }) {
   );
 }
 
-export default function FloatingEmojis({ emojis, onEmojiComplete }) {
+interface FloatingEmojisProps {
+  emojis: EmojiItem[];
+  onEmojiComplete: (id: string) => void;
+}
+
+export default function FloatingEmojis({ emojis, onEmojiComplete }: FloatingEmojisProps) {
   return (
     <>
       {emojis.map((emoji) => (

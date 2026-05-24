@@ -1,3 +1,5 @@
+import { TextStyle } from 'react-native';
+
 export const Colors = {
   background: '#090A10',      // Deep space black
   surface: '#12131E',         // Deep slate/violet surface
@@ -24,10 +26,10 @@ export const Colors = {
   warning: '#F59E0B',         // Amber orange
 
   gradients: {
-    primary: ['#8B5CF6', '#EC4899'], // Violet to pink
-    secondary: ['#3B82F6', '#06B6D4'], // Blue to cyan
-    dark: ['#12131E', '#090A10'],
-    card: ['rgba(26, 28, 46, 0.8)', 'rgba(18, 19, 30, 0.8)'],
+    primary: ['#8B5CF6', '#EC4899'] as [string, string], // Violet to pink
+    secondary: ['#3B82F6', '#06B6D4'] as [string, string], // Blue to cyan
+    dark: ['#12131E', '#090A10'] as [string, string],
+    card: ['rgba(26, 28, 46, 0.8)', 'rgba(18, 19, 30, 0.8)'] as [string, string],
   }
 };
 
@@ -40,7 +42,7 @@ export const Spacing = {
   xxl: 48,
 };
 
-export const Typography = {
+export const Typography: Record<string, TextStyle> = {
   h1: {
     fontSize: 32,
     fontWeight: '800',

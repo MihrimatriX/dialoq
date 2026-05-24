@@ -1,8 +1,8 @@
-const express = require('express');
-const http = require('http');
-const { Server } = require('socket.io');
-const cors = require('cors');
-const path = require('path');
+import express from 'express';
+import http from 'http';
+import { Server, Socket } from 'socket.io';
+import cors from 'cors';
+import path from 'path';
 
 const app = express();
 app.use(cors());
@@ -22,11 +22,75 @@ const io = new Server(server, {
 const PORT = process.env.PORT || 3000;
 const MAX_SPEAKERS = 8;
 
+interface BackendUser {
+  name: string;
+  avatar: string;
+  profession: string;
+  bio?: string;
+}
+
+interface QueueUser {
+  socketId: string;
+  user: BackendUser;
+  filter: string;
+}
+
+interface ProposalUser {
+  socketId: string;
+  user: BackendUser;
+  approved: boolean;
+}
+
+interface ActiveProposal {
+  id: string;
+  user1: ProposalUser;
+  user2: ProposalUser;
+  timeout: any;
+}
+
+interface ActiveCall {
+  id: string;
+  user1: ProposalUser;
+  user2: ProposalUser;
+  timeLeft: number;
+}
+
+interface RoomSpeaker {
+  socketId: string;
+  user: BackendUser;
+}
+
+interface RoomListener {
+  socketId: string;
+  user: BackendUser;
+}
+
+interface RoomHandRaise {
+  socketId: string;
+  user: BackendUser;
+}
+
+interface BackendVoiceRoom {
+  id: string;
+  title: string;
+  topic: string;
+  topicEmoji: string;
+  host: BackendUser;
+  speakers: RoomSpeaker[];
+  listeners: RoomListener[];
+  handRaises: RoomHandRaise[];
+  createdAt: number;
+}
+
+interface CustomSocket extends Socket {
+  voiceRoomId?: string | null;
+}
+
 // In-Memory Data Store
-let matchQueue = [];
-let activeProposals = {};
-let activeCalls = {};
-let voiceRooms = {};
+let matchQueue: QueueUser[] = [];
+let activeProposals: Record<string, ActiveProposal> = {};
+let activeCalls: Record<string, ActiveCall> = {};
+let voiceRooms: Record<string, BackendVoiceRoom> = {};
 
 const ROOM_TOPICS = [
   { id: 'tech', label: 'Teknoloji', emoji: '💻' },
@@ -37,7 +101,7 @@ const ROOM_TOPICS = [
   { id: 'startup', label: 'Girişimcilik', emoji: '💡' },
 ];
 
-function serializeRoom(room) {
+function serializeRoom(room: BackendVoiceRoom) {
   return {
     id: room.id,
     title: room.title,
@@ -68,14 +132,14 @@ function serializeRoom(room) {
   };
 }
 
-function broadcastRoomState(roomId) {
+function broadcastRoomState(roomId: string) {
   const room = voiceRooms[roomId];
   if (!room) return;
   const payload = serializeRoom(room);
   io.to(roomId).emit('roomStateUpdated', payload);
 }
 
-function removeUserFromRoom(socket, roomId) {
+function removeUserFromRoom(socket: CustomSocket, roomId: string) {
   const room = voiceRooms[roomId];
   if (!room) return;
 
@@ -87,9 +151,11 @@ function removeUserFromRoom(socket, roomId) {
     delete voiceRooms[roomId];
     console.log(`Voice room closed: ${roomId}`);
   } else if (room.speakers.length === 0 && room.listeners.length > 0) {
-  // Promote first listener if no speakers left
+    // Promote first listener if no speakers left
     const next = room.listeners.shift();
-    room.speakers.push(next);
+    if (next) {
+      room.speakers.push(next);
+    }
     broadcastRoomState(roomId);
   } else {
     broadcastRoomState(roomId);
@@ -121,9 +187,8 @@ function seedDefaultRooms() {
 
 seedDefaultRooms();
 
-
 // Handle Match Proposal timeout (10 seconds)
-function handleProposalTimeout(proposalId) {
+function handleProposalTimeout(proposalId: string) {
   const proposal = activeProposals[proposalId];
   if (!proposal) return;
 
@@ -168,7 +233,7 @@ function checkQueueAndMatch() {
           id: proposedMatchId,
           user1: { socketId: userA.socketId, user: userA.user, approved: false },
           user2: { socketId: userB.socketId, user: userB.user, approved: false },
-          timeout: setTimeout(() => {
+          timeout: global.setTimeout(() => {
             handleProposalTimeout(proposedMatchId);
           }, 10000) // 10s countdown
         };
@@ -205,11 +270,11 @@ function checkQueueAndMatch() {
   }
 }
 
-io.on('connection', (socket) => {
+io.on('connection', (socket: CustomSocket) => {
   console.log(`Socket Connected: ${socket.id}`);
 
   // 1. MATCHMAKING QUEUE
-  socket.on('joinQueue', ({ user, filter }) => {
+  socket.on('joinQueue', ({ user, filter }: { user: BackendUser, filter: string }) => {
     matchQueue = matchQueue.filter(item => item.socketId !== socket.id);
     
     matchQueue.push({
@@ -228,7 +293,7 @@ io.on('connection', (socket) => {
   });
 
   // 1.5 MATCH APPROVALS
-  socket.on('approveMatch', ({ proposedMatchId }) => {
+  socket.on('approveMatch', ({ proposedMatchId }: { proposedMatchId: string }) => {
     const proposal = activeProposals[proposedMatchId];
     if (!proposal) return;
 
@@ -287,7 +352,7 @@ io.on('connection', (socket) => {
     }
   });
 
-  socket.on('rejectMatch', ({ proposedMatchId }) => {
+  socket.on('rejectMatch', ({ proposedMatchId }: { proposedMatchId: string }) => {
     const proposal = activeProposals[proposedMatchId];
     if (!proposal) return;
 
@@ -308,33 +373,32 @@ io.on('connection', (socket) => {
   });
 
   // WebRTC Signaling Relay (1-to-1 Calls)
-  socket.on('webrtc-signal', ({ callRoomId, targetId, signal }) => {
+  socket.on('webrtc-signal', ({ callRoomId, targetId, signal }: { callRoomId: string, targetId: string, signal: any }) => {
     io.to(targetId).emit('webrtc-signal', {
       senderId: socket.id,
       signal
     });
   });
 
-
   // 2. ACTIVE MATCH CALLS
-  socket.on('extendCall', ({ callRoomId }) => {
+  socket.on('extendCall', ({ callRoomId }: { callRoomId: string }) => {
     io.to(callRoomId).emit('callExtended', { addedTime: 30 });
     console.log(`Call Extended in room: ${callRoomId}`);
   });
 
-  socket.on('sendFriendRequest', ({ callRoomId }) => {
+  socket.on('sendFriendRequest', ({ callRoomId }: { callRoomId: string }) => {
     socket.to(callRoomId).emit('friendRequestReceived');
   });
 
-  socket.on('acceptFriendRequest', ({ callRoomId, user }) => {
+  socket.on('acceptFriendRequest', ({ callRoomId, user }: { callRoomId: string, user: BackendUser }) => {
     socket.to(callRoomId).emit('friendRequestAccepted', { user });
   });
 
-  socket.on('toggleMute', ({ callRoomId, isMuted }) => {
+  socket.on('toggleMute', ({ callRoomId, isMuted }: { callRoomId: string, isMuted: boolean }) => {
     socket.to(callRoomId).emit('partnerMuteState', { isMuted });
   });
 
-  socket.on('endCall', ({ callRoomId }) => {
+  socket.on('endCall', ({ callRoomId }: { callRoomId: string }) => {
     socket.to(callRoomId).emit('callEnded');
     socket.leave(callRoomId);
     delete activeCalls[callRoomId];
@@ -349,7 +413,7 @@ io.on('connection', (socket) => {
     socket.emit('voiceRoomsList', rooms);
   });
 
-  socket.on('createVoiceRoom', ({ title, topic, topicEmoji, user }) => {
+  socket.on('createVoiceRoom', ({ title, topic, topicEmoji, user }: { title: string, topic: string, topicEmoji: string, user: BackendUser }) => {
     const roomId = `room-${Date.now()}`;
     voiceRooms[roomId] = {
       id: roomId,
@@ -372,7 +436,7 @@ io.on('connection', (socket) => {
     console.log(`Voice room created: ${roomId} by ${user.name}`);
   });
 
-  socket.on('joinVoiceRoom', ({ roomId, user }) => {
+  socket.on('joinVoiceRoom', ({ roomId, user }: { roomId: string, user: BackendUser }) => {
     const room = voiceRooms[roomId];
     if (!room) {
       socket.emit('voiceRoomError', { message: 'Oda bulunamadı' });
@@ -404,7 +468,7 @@ io.on('connection', (socket) => {
     console.log(`${user.name} joined voice room: ${roomId}`);
   });
 
-  socket.on('leaveVoiceRoom', ({ roomId }) => {
+  socket.on('leaveVoiceRoom', ({ roomId }: { roomId: string }) => {
     if (!roomId) return;
     removeUserFromRoom(socket, roomId);
     socket.leave(roomId);
@@ -413,7 +477,7 @@ io.on('connection', (socket) => {
     console.log(`User left voice room: ${roomId}`);
   });
 
-  socket.on('requestStage', ({ roomId, user }) => {
+  socket.on('requestStage', ({ roomId, user }: { roomId: string, user: BackendUser }) => {
     const room = voiceRooms[roomId];
     if (!room) return;
 
@@ -432,7 +496,7 @@ io.on('connection', (socket) => {
     broadcastRoomState(roomId);
   });
 
-  socket.on('leaveStageSeat', ({ roomId, user }) => {
+  socket.on('leaveStageSeat', ({ roomId, user }: { roomId: string, user: BackendUser }) => {
     const room = voiceRooms[roomId];
     if (!room) return;
 
@@ -447,7 +511,7 @@ io.on('connection', (socket) => {
     broadcastRoomState(roomId);
   });
 
-  socket.on('approveHandRaise', ({ roomId, targetId }) => {
+  socket.on('approveHandRaise', ({ roomId, targetId }: { roomId: string, targetId: string }) => {
     const room = voiceRooms[roomId];
     if (!room) return;
 
@@ -463,13 +527,12 @@ io.on('connection', (socket) => {
     broadcastRoomState(roomId);
   });
 
-  socket.on('room-webrtc-signal', ({ roomId, targetId, signal }) => {
+  socket.on('room-webrtc-signal', ({ roomId, targetId, signal }: { roomId: string, targetId: string, signal: any }) => {
     io.to(targetId).emit('room-webrtc-signal', {
       senderId: socket.id,
       signal,
     });
   });
-
 
   socket.on('disconnect', () => {
     console.log(`Socket Disconnected: ${socket.id}`);
@@ -496,11 +559,10 @@ io.on('connection', (socket) => {
       }
     });
 
-  // Clean up voice rooms
+    // Clean up voice rooms
     if (socket.voiceRoomId) {
       removeUserFromRoom(socket, socket.voiceRoomId);
     }
-
   });
 });
 
