@@ -1,4 +1,7 @@
-export const getRoomWebRtcHtml = (roomId: string, mySocketId: string): string => `
+export const getRoomWebRtcHtml = (
+  roomId: string,
+  mySocketId: string,
+): string => `
 <!DOCTYPE html>
 <html>
 <head>

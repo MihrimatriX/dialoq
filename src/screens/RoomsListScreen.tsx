@@ -1,4 +1,4 @@
-import React, { useState, useCallback } from 'react';
+import React, { useState, useCallback } from "react";
 import {
   StyleSheet,
   Text,
@@ -8,21 +8,26 @@ import {
   Modal,
   TextInput,
   RefreshControl,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
-import { useFocusEffect, CompositeNavigationProp } from '@react-navigation/native';
-import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors, Spacing, Typography } from '../theme/colors';
-import { useApp, Topic } from '../context/AppContext';
-import ScreenWrapper from '../components/ScreenWrapper';
-import { RootStackParamList, TabParamList } from '../navigation/AppNavigator';
-import { VoiceRoom } from '../types';
+  Alert,
+  ActivityIndicator,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import {
+  useFocusEffect,
+  CompositeNavigationProp,
+} from "@react-navigation/native";
+import { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Colors, Spacing, Typography } from "../theme/colors";
+import { useApp, Topic } from "../context/AppContext";
+import ScreenWrapper from "../components/ScreenWrapper";
+import { RootStackParamList, TabParamList } from "../navigation/AppNavigator";
+import { VoiceRoom } from "../types";
 
 type RoomsListScreenNavigationProp = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Rooms'>,
+  BottomTabNavigationProp<TabParamList, "Rooms">,
   NativeStackNavigationProp<RootStackParamList>
 >;
 
@@ -31,12 +36,12 @@ interface RoomsListScreenProps {
 }
 
 const DEFAULT_TOPICS: Topic[] = [
-  { id: 'tech', label: 'Teknoloji', emoji: '💻' },
-  { id: 'career', label: 'Kariyer', emoji: '🚀' },
-  { id: 'design', label: 'Tasarım', emoji: '🎨' },
-  { id: 'life', label: 'Yaşam', emoji: '🌿' },
-  { id: 'fun', label: 'Eğlence', emoji: '🎉' },
-  { id: 'startup', label: 'Girişimcilik', emoji: '💡' },
+  { id: "tech", label: "Teknoloji", emoji: "💻" },
+  { id: "career", label: "Kariyer", emoji: "🚀" },
+  { id: "design", label: "Tasarım", emoji: "🎨" },
+  { id: "life", label: "Yaşam", emoji: "🌿" },
+  { id: "fun", label: "Eğlence", emoji: "🎉" },
+  { id: "startup", label: "Girişimcilik", emoji: "💡" },
 ];
 
 export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
@@ -44,15 +49,17 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
     user,
     voiceRooms,
     roomTopics,
+    socketConnected,
     fetchVoiceRooms,
     createVoiceRoom,
     joinVoiceRoom,
   } = useApp();
 
   const [showCreateModal, setShowCreateModal] = useState<boolean>(false);
-  const [roomTitle, setRoomTitle] = useState<string>('');
+  const [roomTitle, setRoomTitle] = useState<string>("");
   const [selectedTopic, setSelectedTopic] = useState<Topic>(DEFAULT_TOPICS[0]);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [joiningRoomId, setJoiningRoomId] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
 
   const topics = roomTopics.length > 0 ? roomTopics : DEFAULT_TOPICS;
@@ -60,7 +67,7 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
   useFocusEffect(
     useCallback(() => {
       fetchVoiceRooms();
-    }, [fetchVoiceRooms])
+    }, [fetchVoiceRooms]),
   );
 
   const onRefresh = () => {
@@ -69,17 +76,45 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
     setTimeout(() => setRefreshing(false), 600);
   };
 
-  const handleCreateRoom = () => {
+  const handleCreateRoom = async () => {
+    if (!socketConnected) {
+      Alert.alert(
+        "Bağlantı Yok",
+        "Sunucuya bağlanılamadı. Backend çalışıyor mu?",
+      );
+      return;
+    }
     const title = roomTitle.trim() || `${user.name}'in Odası`;
-    createVoiceRoom(title, selectedTopic.label, selectedTopic.emoji);
-    setShowCreateModal(false);
-    setRoomTitle('');
-    navigation.navigate('RoomScreen');
+    setJoiningRoomId("creating");
+    try {
+      await createVoiceRoom(title, selectedTopic.label, selectedTopic.emoji);
+      setShowCreateModal(false);
+      setRoomTitle("");
+      navigation.navigate("RoomScreen");
+    } catch (err: any) {
+      Alert.alert("Oda Açılamadı", err?.message || "Bilinmeyen hata");
+    } finally {
+      setJoiningRoomId(null);
+    }
   };
 
-  const handleJoinRoom = (roomId: string) => {
-    joinVoiceRoom(roomId);
-    navigation.navigate('RoomScreen');
+  const handleJoinRoom = async (roomId: string) => {
+    if (!socketConnected) {
+      Alert.alert(
+        "Bağlantı Yok",
+        "Sunucuya bağlanılamadı. Backend çalışıyor mu?",
+      );
+      return;
+    }
+    setJoiningRoomId(roomId);
+    try {
+      await joinVoiceRoom(roomId);
+      navigation.navigate("RoomScreen");
+    } catch (err: any) {
+      Alert.alert("Odaya Katılınamadı", err?.message || "Bilinmeyen hata");
+    } finally {
+      setJoiningRoomId(null);
+    }
   };
 
   const renderRoomCard = ({ item }: { item: VoiceRoom }) => {
@@ -91,10 +126,11 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
         style={styles.roomCard}
         activeOpacity={0.85}
         onPress={() => handleJoinRoom(item.id)}
+        disabled={joiningRoomId !== null}
       >
         <View style={styles.roomCardTop}>
           <View style={styles.topicPill}>
-            <Text style={styles.topicEmoji}>{item.topicEmoji || '🎙️'}</Text>
+            <Text style={styles.topicEmoji}>{item.topicEmoji || "🎙️"}</Text>
             <Text style={styles.topicText}>{item.topic}</Text>
           </View>
           <View style={styles.livePill}>
@@ -103,27 +139,40 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
           </View>
         </View>
 
-        <Text style={styles.roomTitle} numberOfLines={2}>{item.title}</Text>
+        <Text style={styles.roomTitle} numberOfLines={2}>
+          {item.title}
+        </Text>
         <Text style={styles.hostText}>
           {item.host?.avatar} {item.host?.name} · {item.host?.profession}
         </Text>
 
         <View style={styles.roomFooter}>
           <View style={styles.avatarStack}>
-            {[...(item.activeSpeakers || []).slice(0, 4)].map((speaker, index) => (
-              <View
-                key={speaker.id}
-                style={[styles.stackAvatar, { marginLeft: index === 0 ? 0 : -10 }]}
-              >
-                <Text style={styles.stackEmoji}>{speaker.avatar}</Text>
-              </View>
-            ))}
+            {[...(item.activeSpeakers || []).slice(0, 4)].map(
+              (speaker, index) => (
+                <View
+                  key={speaker.id}
+                  style={[
+                    styles.stackAvatar,
+                    { marginLeft: index === 0 ? 0 : -10 },
+                  ]}
+                >
+                  <Text style={styles.stackEmoji}>{speaker.avatar}</Text>
+                </View>
+              ),
+            )}
           </View>
           <View style={styles.statsRow}>
-            <Ionicons name="mic" size={14} color={Colors.primary} />
-            <Text style={styles.statText}>{speakerCount}</Text>
-            <Ionicons name="ear" size={14} color={Colors.textSecondary} />
-            <Text style={styles.statText}>{listenerCount}</Text>
+            {joiningRoomId === item.id ? (
+              <ActivityIndicator size="small" color={Colors.primary} />
+            ) : (
+              <>
+                <Ionicons name="mic" size={14} color={Colors.primary} />
+                <Text style={styles.statText}>{speakerCount}</Text>
+                <Ionicons name="ear" size={14} color={Colors.textSecondary} />
+                <Text style={styles.statText}>{listenerCount}</Text>
+              </>
+            )}
           </View>
         </View>
       </TouchableOpacity>
@@ -135,8 +184,20 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
       <View style={styles.glowOrb} />
 
       <View style={styles.header}>
+        {!socketConnected && (
+          <View style={styles.offlineBanner}>
+            <Ionicons
+              name="cloud-offline-outline"
+              size={16}
+              color={Colors.warning}
+            />
+            <Text style={styles.offlineText}>Sunucuya bağlanılıyor...</Text>
+          </View>
+        )}
         <View>
-          <Text style={Typography.caption}>HOŞ GELDİN, {user.avatar} {user.name}</Text>
+          <Text style={Typography.caption}>
+            HOŞ GELDİN, {user.avatar} {user.name}
+          </Text>
           <Text style={[Typography.h2, styles.headerTitle]}>Sesli Odalar</Text>
           <Text style={styles.headerSubtitle}>
             Clubhouse tarzı odalara katıl veya kendi odanı aç
@@ -174,13 +235,17 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
           />
         }
         ListHeaderComponent={
-          <Text style={styles.sectionLabel}>AKTİF ODALAR ({voiceRooms.length})</Text>
+          <Text style={styles.sectionLabel}>
+            AKTİF ODALAR ({voiceRooms.length})
+          </Text>
         }
         ListEmptyComponent={
           <View style={styles.emptyState}>
             <Ionicons name="radio-outline" size={48} color={Colors.textMuted} />
             <Text style={styles.emptyTitle}>Henüz aktif oda yok</Text>
-            <Text style={styles.emptyText}>İlk odayı sen aç ve konuşmaya başla!</Text>
+            <Text style={styles.emptyText}>
+              İlk odayı sen aç ve konuşmaya başla!
+            </Text>
           </View>
         }
       />
@@ -192,7 +257,14 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
         onRequestClose={() => setShowCreateModal(false)}
       >
         <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { paddingBottom: Math.max(insets.bottom, Spacing.xl) + Spacing.md }]}>
+          <View
+            style={[
+              styles.modalCard,
+              {
+                paddingBottom: Math.max(insets.bottom, Spacing.xl) + Spacing.md,
+              },
+            ]}
+          >
             <View style={styles.modalHeader}>
               <Text style={styles.modalTitle}>Yeni Oda Aç</Text>
               <TouchableOpacity onPress={() => setShowCreateModal(false)}>
@@ -217,11 +289,19 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
                 return (
                   <TouchableOpacity
                     key={topic.id}
-                    style={[styles.topicChip, isSelected && styles.topicChipActive]}
+                    style={[
+                      styles.topicChip,
+                      isSelected && styles.topicChipActive,
+                    ]}
                     onPress={() => setSelectedTopic(topic)}
                   >
                     <Text style={styles.topicChipEmoji}>{topic.emoji}</Text>
-                    <Text style={[styles.topicChipText, isSelected && styles.topicChipTextActive]}>
+                    <Text
+                      style={[
+                        styles.topicChipText,
+                        isSelected && styles.topicChipTextActive,
+                      ]}
+                    >
                       {topic.label}
                     </Text>
                   </TouchableOpacity>
@@ -229,7 +309,10 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
               })}
             </View>
 
-            <TouchableOpacity style={styles.modalCreateBtn} onPress={handleCreateRoom}>
+            <TouchableOpacity
+              style={styles.modalCreateBtn}
+              onPress={handleCreateRoom}
+            >
               <LinearGradient
                 colors={Colors.gradients.primary}
                 style={styles.modalCreateGradient}
@@ -252,7 +335,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.lg,
   },
   glowOrb: {
-    position: 'absolute',
+    position: "absolute",
     top: -80,
     right: -60,
     width: 240,
@@ -264,6 +347,23 @@ const styles = StyleSheet.create({
   header: {
     marginTop: Spacing.sm,
     marginBottom: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  offlineBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    backgroundColor: "rgba(245, 158, 11, 0.12)",
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderWidth: 1,
+    borderColor: "rgba(245, 158, 11, 0.3)",
+  },
+  offlineText: {
+    color: Colors.warning,
+    fontSize: 12,
+    fontWeight: "600",
   },
   headerTitle: {
     fontSize: 28,
@@ -275,7 +375,7 @@ const styles = StyleSheet.create({
   },
   createBtn: {
     borderRadius: 16,
-    overflow: 'hidden',
+    overflow: "hidden",
     marginBottom: Spacing.lg,
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 6 },
@@ -284,23 +384,23 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   createBtnGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     paddingVertical: 16,
     gap: 8,
   },
   createBtnText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   listContent: {
     paddingBottom: Spacing.xl,
   },
   sectionLabel: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1.5,
     marginBottom: Spacing.md,
@@ -314,14 +414,14 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
   },
   roomCardTop: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: Spacing.sm,
   },
   topicPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surfaceElevated,
     borderRadius: 10,
     paddingHorizontal: 10,
@@ -334,18 +434,18 @@ const styles = StyleSheet.create({
   topicText: {
     color: Colors.textSecondary,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   livePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 4,
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
     borderRadius: 10,
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.3)',
+    borderColor: "rgba(16, 185, 129, 0.3)",
   },
   liveDot: {
     width: 6,
@@ -356,13 +456,13 @@ const styles = StyleSheet.create({
   liveText: {
     color: Colors.success,
     fontSize: 9,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 0.5,
   },
   roomTitle: {
     color: Colors.text,
     fontSize: 18,
-    fontWeight: '700',
+    fontWeight: "700",
     marginBottom: 6,
     lineHeight: 24,
   },
@@ -372,13 +472,13 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   roomFooter: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
   },
   avatarStack: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
   },
   stackAvatar: {
     width: 28,
@@ -387,42 +487,42 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.surfaceElevated,
     borderWidth: 2,
     borderColor: Colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   stackEmoji: {
     fontSize: 14,
   },
   statsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 4,
   },
   statText: {
     color: Colors.textSecondary,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
     marginRight: 8,
   },
   emptyState: {
-    alignItems: 'center',
+    alignItems: "center",
     paddingVertical: Spacing.xxl,
     gap: Spacing.sm,
   },
   emptyTitle: {
     color: Colors.text,
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   emptyText: {
     color: Colors.textMuted,
     fontSize: 13,
-    textAlign: 'center',
+    textAlign: "center",
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(5, 6, 10, 0.9)',
-    justifyContent: 'flex-end',
+    backgroundColor: "rgba(5, 6, 10, 0.9)",
+    justifyContent: "flex-end",
   },
   modalCard: {
     backgroundColor: Colors.surface,
@@ -433,9 +533,9 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
   },
   modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: Spacing.lg,
   },
   modalTitle: {
@@ -444,7 +544,7 @@ const styles = StyleSheet.create({
   },
   inputLabel: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1.5,
     marginBottom: Spacing.sm,
@@ -461,14 +561,14 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.lg,
   },
   topicGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     marginBottom: Spacing.xl,
   },
   topicChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surfaceElevated,
     borderRadius: 12,
     paddingVertical: 8,
@@ -487,25 +587,25 @@ const styles = StyleSheet.create({
   topicChipText: {
     color: Colors.textSecondary,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   topicChipTextActive: {
     color: Colors.text,
   },
   modalCreateBtn: {
     borderRadius: 16,
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   modalCreateGradient: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     paddingVertical: 16,
     gap: 8,
   },
   modalCreateText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 16,
-    fontWeight: '700',
+    fontWeight: "700",
   },
 });

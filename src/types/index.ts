@@ -11,8 +11,8 @@ export interface CallState {
   timeLeft: number;
   isMuted: boolean;
   partnerMuted: boolean;
-  status: 'connecting' | 'connected' | 'ended';
-  friendStatus: 'none' | 'requested' | 'received' | 'added';
+  status: "connecting" | "connected" | "ended";
+  friendStatus: "none" | "requested" | "received" | "added";
   callRoomId: string | null;
   partner: User | null;
   audioConnected: boolean;

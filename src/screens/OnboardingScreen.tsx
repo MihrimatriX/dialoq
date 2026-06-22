@@ -1,4 +1,4 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef } from "react";
 import {
   StyleSheet,
   Text,
@@ -10,14 +10,14 @@ import {
   Platform,
   Animated,
   Dimensions,
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, Typography } from '../theme/colors';
-import { useApp } from '../context/AppContext';
-import ScreenWrapper from '../components/ScreenWrapper';
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import { Colors, Spacing, Typography } from "../theme/colors";
+import { useApp } from "../context/AppContext";
+import ScreenWrapper from "../components/ScreenWrapper";
 
-const { width: SCREEN_WIDTH } = Dimensions.get('window');
+const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
 interface Profession {
   id: string;
@@ -27,13 +27,18 @@ interface Profession {
 }
 
 const PROFESSIONS: Profession[] = [
-  { id: 'dev', name: 'Software Developer', icon: 'code-slash', emoji: '💻' },
-  { id: 'design', name: 'UI/UX Designer', icon: 'color-palette', emoji: '🎨' },
-  { id: 'doc', name: 'Doctor', icon: 'medical', emoji: '🩺' },
-  { id: 'teacher', name: 'Teacher', icon: 'book', emoji: '📚' },
-  { id: 'marketing', name: 'Marketing Specialist', icon: 'trending-up', emoji: '📈' },
-  { id: 'artist', name: 'Artist', icon: 'brush', emoji: '🎭' },
-  { id: 'student', name: 'Student', icon: 'school', emoji: '🎓' },
+  { id: "dev", name: "Software Developer", icon: "code-slash", emoji: "💻" },
+  { id: "design", name: "UI/UX Designer", icon: "color-palette", emoji: "🎨" },
+  { id: "doc", name: "Doctor", icon: "medical", emoji: "🩺" },
+  { id: "teacher", name: "Teacher", icon: "book", emoji: "📚" },
+  {
+    id: "marketing",
+    name: "Marketing Specialist",
+    icon: "trending-up",
+    emoji: "📈",
+  },
+  { id: "artist", name: "Artist", icon: "brush", emoji: "🎭" },
+  { id: "student", name: "Student", icon: "school", emoji: "🎓" },
 ];
 
 interface Feature {
@@ -43,31 +48,39 @@ interface Feature {
 }
 
 const FEATURES: Feature[] = [
-  { icon: 'flash', label: 'Anında Eşleş', color: Colors.accent },
-  { icon: 'mic', label: 'Sesli Sohbet', color: Colors.primary },
-  { icon: 'radio', label: 'Canlı Odalar', color: Colors.secondary },
+  { icon: "flash", label: "Anında Eşleş", color: Colors.accent },
+  { icon: "mic", label: "Sesli Sohbet", color: Colors.primary },
+  { icon: "radio", label: "Canlı Odalar", color: Colors.secondary },
 ];
 
 export default function OnboardingScreen() {
   const { completeOnboarding } = useApp();
   const [step, setStep] = useState<number>(0);
-  const [name, setName] = useState<string>('');
+  const [name, setName] = useState<string>("");
   const [selectedProf, setSelectedProf] = useState<Profession>(PROFESSIONS[0]);
-  const [bio, setBio] = useState<string>('');
-  const [avatar, setAvatar] = useState<string>('💻');
+  const [bio, setBio] = useState<string>("");
+  const [avatar, setAvatar] = useState<string>("💻");
   const fadeAnim = useRef(new Animated.Value(1)).current;
 
   const animateStep = (nextStep: number) => {
     Animated.sequence([
-      Animated.timing(fadeAnim, { toValue: 0, duration: 150, useNativeDriver: true }),
-      Animated.timing(fadeAnim, { toValue: 1, duration: 250, useNativeDriver: true }),
+      Animated.timing(fadeAnim, {
+        toValue: 0,
+        duration: 150,
+        useNativeDriver: true,
+      }),
+      Animated.timing(fadeAnim, {
+        toValue: 1,
+        duration: 250,
+        useNativeDriver: true,
+      }),
     ]).start();
     setTimeout(() => setStep(nextStep), 150);
   };
 
   const handleSubmit = () => {
     if (!name.trim()) {
-      alert('Lütfen adınızı girin.');
+      alert("Lütfen adınızı girin.");
       return;
     }
     completeOnboarding({
@@ -103,13 +116,18 @@ export default function OnboardingScreen() {
 
         <Text style={styles.brandName}>Vadiden</Text>
         <Text style={styles.brandTagline}>
-          Rastgele sesli eşleşme{'\n'}ve canlı sohbet odaları
+          Rastgele sesli eşleşme{"\n"}ve canlı sohbet odaları
         </Text>
 
         <View style={styles.featureRow}>
           {FEATURES.map((feature) => (
             <View key={feature.label} style={styles.featureChip}>
-              <View style={[styles.featureIconWrap, { backgroundColor: `${feature.color}22` }]}>
+              <View
+                style={[
+                  styles.featureIconWrap,
+                  { backgroundColor: `${feature.color}22` },
+                ]}
+              >
                 <Ionicons name={feature.icon} size={18} color={feature.color} />
               </View>
               <Text style={styles.featureLabel}>{feature.label}</Text>
@@ -136,7 +154,11 @@ export default function OnboardingScreen() {
           </View>
         </View>
 
-        <TouchableOpacity style={styles.primaryBtn} onPress={() => animateStep(1)} activeOpacity={0.9}>
+        <TouchableOpacity
+          style={styles.primaryBtn}
+          onPress={() => animateStep(1)}
+          activeOpacity={0.9}
+        >
           <LinearGradient
             colors={Colors.gradients.primary}
             start={{ x: 0, y: 0 }}
@@ -174,10 +196,13 @@ export default function OnboardingScreen() {
       </View>
 
       <View style={styles.avatarPreview}>
-        <LinearGradient colors={Colors.gradients.primary} style={styles.avatarPreviewCircle}>
+        <LinearGradient
+          colors={Colors.gradients.primary}
+          style={styles.avatarPreviewCircle}
+        >
           <Text style={styles.avatarPreviewEmoji}>{avatar}</Text>
         </LinearGradient>
-        <Text style={styles.avatarPreviewName}>{name.trim() || 'Rumuzun'}</Text>
+        <Text style={styles.avatarPreviewName}>{name.trim() || "Rumuzun"}</Text>
       </View>
 
       <ScrollView
@@ -188,7 +213,11 @@ export default function OnboardingScreen() {
       >
         <Text style={styles.label}>ADIN / RUMUZUN</Text>
         <View style={styles.inputContainer}>
-          <Ionicons name="person-outline" size={20} color={Colors.textSecondary} />
+          <Ionicons
+            name="person-outline"
+            size={20}
+            color={Colors.textSecondary}
+          />
           <TextInput
             style={styles.input}
             placeholder="Örn: Ahmet"
@@ -215,8 +244,10 @@ export default function OnboardingScreen() {
                 onPress={() => handleProfessionSelect(prof)}
               >
                 <Text style={styles.profEmoji}>{prof.emoji}</Text>
-                <Text style={[styles.profText, isSelected && styles.profTextActive]}>
-                  {prof.name.split(' ')[0]}
+                <Text
+                  style={[styles.profText, isSelected && styles.profTextActive]}
+                >
+                  {prof.name.split(" ")[0]}
                 </Text>
               </TouchableOpacity>
             );
@@ -225,10 +256,13 @@ export default function OnboardingScreen() {
 
         <Text style={styles.label}>AVATAR</Text>
         <View style={styles.avatarContainer}>
-          {['💻', '🎨', '🩺', '📚', '📈', '🎭', '🎓', '✨'].map((emoji) => (
+          {["💻", "🎨", "🩺", "📚", "📈", "🎭", "🎓", "✨"].map((emoji) => (
             <TouchableOpacity
               key={emoji}
-              style={[styles.avatarButton, avatar === emoji && styles.avatarActive]}
+              style={[
+                styles.avatarButton,
+                avatar === emoji && styles.avatarActive,
+              ]}
               onPress={() => setAvatar(emoji)}
             >
               <Text style={styles.avatarEmoji}>{emoji}</Text>
@@ -250,7 +284,11 @@ export default function OnboardingScreen() {
         </View>
       </ScrollView>
 
-      <TouchableOpacity style={styles.primaryBtn} onPress={handleSubmit} activeOpacity={0.9}>
+      <TouchableOpacity
+        style={styles.primaryBtn}
+        onPress={handleSubmit}
+        activeOpacity={0.9}
+      >
         <LinearGradient
           colors={Colors.gradients.primary}
           start={{ x: 0, y: 0 }}
@@ -265,9 +303,12 @@ export default function OnboardingScreen() {
   );
 
   return (
-    <ScreenWrapper edges={['top', 'bottom', 'left', 'right']} style={styles.container}>
+    <ScreenWrapper
+      edges={["top", "bottom", "left", "right"]}
+      style={styles.container}
+    >
       <KeyboardAvoidingView
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === "ios" ? "padding" : "height"}
         style={styles.keyboardView}
       >
         {step === 0 ? renderWelcome() : renderProfile()}
@@ -286,17 +327,17 @@ const styles = StyleSheet.create({
   stepContainer: {
     flex: 1,
     paddingHorizontal: Spacing.lg,
-    justifyContent: 'space-between',
+    justifyContent: "space-between",
     paddingBottom: Spacing.md,
   },
   heroSection: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     paddingTop: Spacing.xl,
   },
   heroOrb1: {
-    position: 'absolute',
+    position: "absolute",
     top: 20,
     left: -60,
     width: 200,
@@ -305,7 +346,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.primaryGlow,
   },
   heroOrb2: {
-    position: 'absolute',
+    position: "absolute",
     top: 80,
     right: -80,
     width: 240,
@@ -314,7 +355,7 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.accentGlow,
   },
   heroOrb3: {
-    position: 'absolute',
+    position: "absolute",
     bottom: 40,
     left: SCREEN_WIDTH * 0.2,
     width: 160,
@@ -327,7 +368,7 @@ const styles = StyleSheet.create({
     height: 120,
     borderRadius: 60,
     padding: 3,
-    backgroundColor: 'rgba(255,255,255,0.12)',
+    backgroundColor: "rgba(255,255,255,0.12)",
     marginBottom: Spacing.lg,
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 12 },
@@ -338,32 +379,32 @@ const styles = StyleSheet.create({
   logoInner: {
     flex: 1,
     borderRadius: 57,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   brandName: {
     fontSize: 42,
-    fontWeight: '900',
+    fontWeight: "900",
     color: Colors.text,
     letterSpacing: -1,
     marginBottom: Spacing.sm,
   },
   brandTagline: {
     ...Typography.bodySecondary,
-    textAlign: 'center',
+    textAlign: "center",
     fontSize: 16,
     lineHeight: 24,
     paddingHorizontal: Spacing.xl,
     marginBottom: Spacing.xl,
   },
   featureRow: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: Spacing.sm,
-    flexWrap: 'wrap',
-    justifyContent: 'center',
+    flexWrap: "wrap",
+    justifyContent: "center",
   },
   featureChip: {
-    alignItems: 'center',
+    alignItems: "center",
     gap: 6,
     width: 90,
   },
@@ -371,43 +412,43 @@ const styles = StyleSheet.create({
     width: 48,
     height: 48,
     borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.border,
   },
   featureLabel: {
     color: Colors.textSecondary,
     fontSize: 11,
-    fontWeight: '600',
-    textAlign: 'center',
+    fontWeight: "600",
+    textAlign: "center",
   },
   welcomeBottom: {
     gap: Spacing.md,
   },
   statsRow: {
-    flexDirection: 'row',
+    flexDirection: "row",
     backgroundColor: Colors.surface,
     borderRadius: 20,
     padding: Spacing.md,
     borderWidth: 1,
     borderColor: Colors.border,
-    alignItems: 'center',
+    alignItems: "center",
   },
   statItem: {
     flex: 1,
-    alignItems: 'center',
+    alignItems: "center",
     gap: 2,
   },
   statNumber: {
     color: Colors.text,
     fontSize: 18,
-    fontWeight: '800',
+    fontWeight: "800",
   },
   statLabel: {
     color: Colors.textMuted,
     fontSize: 10,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   statDivider: {
     width: 1,
@@ -417,21 +458,21 @@ const styles = StyleSheet.create({
   footerNote: {
     color: Colors.textMuted,
     fontSize: 11,
-    textAlign: 'center',
+    textAlign: "center",
     lineHeight: 16,
   },
   backLink: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 4,
     marginTop: Spacing.sm,
     marginBottom: Spacing.md,
-    alignSelf: 'flex-start',
+    alignSelf: "flex-start",
   },
   backLinkText: {
     color: Colors.textSecondary,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   profileHeader: {
     marginBottom: Spacing.md,
@@ -446,7 +487,7 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.sm,
   },
   stepDots: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: 6,
   },
   stepDotActive: {
@@ -462,15 +503,15 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.border,
   },
   avatarPreview: {
-    alignItems: 'center',
+    alignItems: "center",
     marginBottom: Spacing.lg,
   },
   avatarPreviewCircle: {
     width: 80,
     height: 80,
     borderRadius: 40,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     marginBottom: Spacing.sm,
   },
   avatarPreviewEmoji: {
@@ -479,7 +520,7 @@ const styles = StyleSheet.create({
   avatarPreviewName: {
     color: Colors.textSecondary,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   formScroll: {
     flex: 1,
@@ -489,14 +530,14 @@ const styles = StyleSheet.create({
   },
   label: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1.5,
     marginBottom: Spacing.sm,
   },
   inputContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surface,
     borderRadius: 16,
     borderWidth: 1,
@@ -513,12 +554,12 @@ const styles = StyleSheet.create({
   },
   textAreaContainer: {
     height: 80,
-    alignItems: 'flex-start',
+    alignItems: "flex-start",
     paddingVertical: Spacing.sm,
   },
   textArea: {
-    height: '100%',
-    textAlignVertical: 'top',
+    height: "100%",
+    textAlignVertical: "top",
   },
   profList: {
     marginBottom: Spacing.md,
@@ -527,8 +568,8 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   profItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surface,
     borderRadius: 14,
     paddingVertical: 10,
@@ -547,15 +588,15 @@ const styles = StyleSheet.create({
   profText: {
     color: Colors.textSecondary,
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: "500",
   },
   profTextActive: {
     color: Colors.text,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   avatarContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     marginBottom: Spacing.md,
   },
@@ -564,8 +605,8 @@ const styles = StyleSheet.create({
     height: 44,
     backgroundColor: Colors.surface,
     borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.borderLight,
   },
@@ -578,7 +619,7 @@ const styles = StyleSheet.create({
   },
   primaryBtn: {
     borderRadius: 18,
-    overflow: 'hidden',
+    overflow: "hidden",
     shadowColor: Colors.primary,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.35,
@@ -586,15 +627,15 @@ const styles = StyleSheet.create({
     elevation: 8,
   },
   primaryBtnGradient: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
     paddingVertical: 18,
     gap: Spacing.sm,
   },
   primaryBtnText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 17,
-    fontWeight: '800',
+    fontWeight: "800",
   },
 });

@@ -1,6 +1,6 @@
-import React, { useEffect, useRef } from 'react';
-import { StyleSheet, View, Animated } from 'react-native';
-import { Colors } from '../theme/colors';
+import React, { useEffect, useRef } from "react";
+import { StyleSheet, View, Animated } from "react-native";
+import { Colors } from "../theme/colors";
 
 const DEFAULT_BAR_COUNT = 7;
 
@@ -10,12 +10,14 @@ interface AudioVisualizerProps {
   barCount?: number;
 }
 
-export default function AudioVisualizer({ 
-  isActive = true, 
-  color = Colors.primary, 
-  barCount = DEFAULT_BAR_COUNT 
+export default function AudioVisualizer({
+  isActive = true,
+  color = Colors.primary,
+  barCount = DEFAULT_BAR_COUNT,
 }: AudioVisualizerProps) {
-  const anims = useRef(Array.from({ length: barCount }, () => new Animated.Value(0.2))).current;
+  const anims = useRef(
+    Array.from({ length: barCount }, () => new Animated.Value(0.2)),
+  ).current;
 
   useEffect(() => {
     let animations: Animated.CompositeAnimation[] = [];
@@ -38,18 +40,18 @@ export default function AudioVisualizer({
               toValue: 0.2,
               duration: duration,
               useNativeDriver: true,
-            })
-          ])
+            }),
+          ]),
         );
       });
 
-      animations.forEach(anim => anim.start());
+      animations.forEach((anim) => anim.start());
     } else {
-      anims.forEach(anim => anim.setValue(0.2));
+      anims.forEach((anim) => anim.setValue(0.2));
     }
 
     return () => {
-      animations.forEach(anim => anim.stop());
+      animations.forEach((anim) => anim.stop());
     };
   }, [isActive, anims]);
 
@@ -63,7 +65,7 @@ export default function AudioVisualizer({
             {
               backgroundColor: color,
               transform: [{ scaleY: anim }],
-            }
+            },
           ]}
         />
       ))}
@@ -73,9 +75,9 @@ export default function AudioVisualizer({
 
 const styles = StyleSheet.create({
   container: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     height: 60,
     gap: 6,
     paddingHorizontal: 20,

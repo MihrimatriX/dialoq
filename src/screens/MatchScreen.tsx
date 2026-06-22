@@ -1,18 +1,26 @@
-import React, { useState, useEffect } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, ScrollView, Modal, Dimensions } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, Typography } from '../theme/colors';
-import { useApp } from '../context/AppContext';
-import GlowButton from '../components/GlowButton';
-import ScreenWrapper from '../components/ScreenWrapper';
-import { CompositeNavigationProp } from '@react-navigation/native';
-import { BottomTabNavigationProp } from '@react-navigation/bottom-tabs';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList, TabParamList } from '../navigation/AppNavigator';
+import React, { useState, useEffect } from "react";
+import {
+  StyleSheet,
+  Text,
+  View,
+  TouchableOpacity,
+  ScrollView,
+  Modal,
+  Dimensions,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import { Colors, Spacing, Typography } from "../theme/colors";
+import { useApp } from "../context/AppContext";
+import GlowButton from "../components/GlowButton";
+import ScreenWrapper from "../components/ScreenWrapper";
+import { CompositeNavigationProp } from "@react-navigation/native";
+import { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
+import { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { RootStackParamList, TabParamList } from "../navigation/AppNavigator";
 
 type MatchScreenNavigationProp = CompositeNavigationProp<
-  BottomTabNavigationProp<TabParamList, 'Match'>,
+  BottomTabNavigationProp<TabParamList, "Match">,
   NativeStackNavigationProp<RootStackParamList>
 >;
 
@@ -27,31 +35,38 @@ interface FilterOption {
 }
 
 const FILTERS: FilterOption[] = [
-  { id: 'all', name: 'Herhangi Biri', emoji: '👥' },
-  { id: 'dev', name: 'Software Developer', emoji: '💻' },
-  { id: 'design', name: 'UI/UX Designer', emoji: '🎨' },
-  { id: 'doc', name: 'Doctor', emoji: '🩺' },
-  { id: 'teacher', name: 'Teacher', emoji: '📚' },
-  { id: 'marketing', name: 'Marketing Specialist', emoji: '📈' },
-  { id: 'artist', name: 'Artist', emoji: '🎭' }
+  { id: "all", name: "Herhangi Biri", emoji: "👥" },
+  { id: "dev", name: "Software Developer", emoji: "💻" },
+  { id: "design", name: "UI/UX Designer", emoji: "🎨" },
+  { id: "doc", name: "Doctor", emoji: "🩺" },
+  { id: "teacher", name: "Teacher", emoji: "📚" },
+  { id: "marketing", name: "Marketing Specialist", emoji: "📈" },
+  { id: "artist", name: "Artist", emoji: "🎭" },
+  { id: "student", name: "Student", emoji: "🎓" },
 ];
 
 export default function MatchScreen({ navigation }: MatchScreenProps) {
-  const { 
-    user, 
-    joinMatchQueue, 
-    leaveMatchQueue, 
-    matchData, 
-    setMatchData, 
+  const {
+    user,
+    joinMatchQueue,
+    leaveMatchQueue,
+    matchData,
+    setMatchData,
     proposalData,
+    matchRejection,
+    clearMatchRejection,
     approveProposedMatch,
-    rejectProposedMatch
+    rejectProposedMatch,
   } = useApp();
 
-  const [selectedFilter, setSelectedFilter] = useState<FilterOption>(FILTERS[0]);
+  const [selectedFilter, setSelectedFilter] = useState<FilterOption>(
+    FILTERS[0],
+  );
   const [isMatching, setIsMatching] = useState<boolean>(false);
-  const [statusText, setStatusText] = useState<string>('Eşleşmek için butona dokunun');
-  
+  const [statusText, setStatusText] = useState<string>(
+    "Eşleşmek için butona dokunun",
+  );
+
   // Match Proposal Approval State
   const [proposalTimeLeft, setProposalTimeLeft] = useState<number>(10);
   const [isApproved, setIsApproved] = useState<boolean>(false);
@@ -61,50 +76,58 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
     if (matchData) {
       setIsMatching(false);
       setIsApproved(false);
-      setStatusText('Eşleşme bulundu!');
-      
+      setStatusText("Eşleşme bulundu!");
+
       // Navigate to Call Screen
-      navigation.navigate('CallScreen');
-      
+      navigation.navigate("CallScreen");
+
       // Clear matchData immediately so returning doesn't re-trigger navigation
       setMatchData(null);
     }
   }, [matchData, navigation, setMatchData]);
 
-  // Monitor Match Proposals
+  // Monitor Match Proposals — countdown is UI only; server handles timeout
   useEffect(() => {
-    let timer: NodeJS.Timeout;
+    let timer: ReturnType<typeof setInterval> | undefined;
     if (proposalData) {
       setProposalTimeLeft(10);
       setIsApproved(false);
       setIsMatching(false);
 
       timer = setInterval(() => {
-        setProposalTimeLeft(prev => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            // Auto reject on timeout
-            rejectProposedMatch(proposalData.proposedMatchId);
-            return 0;
-          }
-          return prev - 1;
-        });
+        setProposalTimeLeft((prev) => (prev > 0 ? prev - 1 : 0));
       }, 1000);
     }
 
     return () => {
       if (timer) clearInterval(timer);
     };
-  }, [proposalData, rejectProposedMatch]);
+  }, [proposalData]);
+
+  // Handle match rejection (timeout, partner reject, disconnect)
+  useEffect(() => {
+    if (!matchRejection) return;
+
+    setIsMatching(false);
+    setIsApproved(false);
+    const messages: Record<string, string> = {
+      timeout: "Eşleşme süresi doldu. Tekrar deneyebilirsin.",
+      rejected: "Eşleşme reddedildi.",
+      partnerDisconnected: "Karşı taraf ayrıldı.",
+    };
+    setStatusText(messages[matchRejection] || "Eşleşme iptal edildi.");
+    clearMatchRejection();
+  }, [matchRejection, clearMatchRejection]);
 
   const handleMatchPress = () => {
     if (isMatching) {
       setIsMatching(false);
       leaveMatchQueue();
-      setStatusText('Eşleşmek için butona dokunun');
+      setStatusText("Eşleşmek için butona dokunun");
     } else {
       setIsMatching(true);
-      const filterName = selectedFilter.id === 'all' ? 'Herhangi Biri' : selectedFilter.name;
+      const filterName =
+        selectedFilter.id === "all" ? "Herhangi Biri" : selectedFilter.name;
       joinMatchQueue(filterName);
       setStatusText(`${selectedFilter.name} aranıyor...`);
     }
@@ -145,14 +168,15 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
         </View>
         <Text style={[Typography.h2, styles.headerTitle]}>Anında Eşleş</Text>
         <Text style={[Typography.bodySecondary, styles.headerSubtitle]}>
-          Butona dokun, seninle aynı ilgi alanındaki birini bul ve konuşmaya başla.
+          Butona dokun, seninle aynı ilgi alanındaki birini bul ve konuşmaya
+          başla.
         </Text>
       </View>
 
       {/* Match Engine */}
       <View style={styles.centerSection}>
-        <GlowButton 
-          title={isMatching ? 'İPTAL ET' : 'HIZLI EŞLEŞ'} 
+        <GlowButton
+          title={isMatching ? "İPTAL ET" : "HIZLI EŞLEŞ"}
           onPress={handleMatchPress}
           isMatching={isMatching}
         />
@@ -167,9 +191,9 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
           <Ionicons name="options-outline" size={18} color={Colors.accent} />
           <Text style={styles.filterTitle}>KİMİNLE EŞLEŞMEK İSTERSİNİZ?</Text>
         </View>
-        
-        <ScrollView 
-          horizontal 
+
+        <ScrollView
+          horizontal
           showsHorizontalScrollIndicator={false}
           style={styles.filterList}
           contentContainerStyle={styles.filterListContent}
@@ -182,16 +206,18 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
                 style={[
                   styles.filterItem,
                   isSelected && styles.filterItemActive,
-                  isMatching && styles.filterItemDisabled
+                  isMatching && styles.filterItemDisabled,
                 ]}
                 onPress={() => !isMatching && setSelectedFilter(filter)}
                 disabled={isMatching}
               >
                 <Text style={styles.filterEmoji}>{filter.emoji}</Text>
-                <Text style={[
-                  styles.filterText,
-                  isSelected && styles.filterTextActive
-                ]}>
+                <Text
+                  style={[
+                    styles.filterText,
+                    isSelected && styles.filterTextActive,
+                  ]}
+                >
                   {filter.name}
                 </Text>
               </TouchableOpacity>
@@ -220,7 +246,12 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
 
               {/* Progress Countdown Bar */}
               <View style={styles.progressBarBg}>
-                <View style={[styles.progressBar, { width: `${(proposalTimeLeft / 10) * 100}%` }]} />
+                <View
+                  style={[
+                    styles.progressBar,
+                    { width: `${(proposalTimeLeft / 10) * 100}%` },
+                  ]}
+                />
               </View>
 
               {/* Partner Card */}
@@ -230,22 +261,30 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
                     colors={Colors.gradients.primary}
                     style={styles.partnerAvatarGradient}
                   >
-                    <Text style={styles.partnerAvatarEmoji}>{proposalData.partner.avatar}</Text>
+                    <Text style={styles.partnerAvatarEmoji}>
+                      {proposalData.partner.avatar}
+                    </Text>
                   </LinearGradient>
                 </View>
 
-                <Text style={[Typography.h2, styles.partnerName]}>{proposalData.partner.name}</Text>
+                <Text style={[Typography.h2, styles.partnerName]}>
+                  {proposalData.partner.name}
+                </Text>
                 <View style={styles.partnerBadge}>
-                  <Text style={styles.partnerBadgeText}>{proposalData.partner.profession}</Text>
+                  <Text style={styles.partnerBadgeText}>
+                    {proposalData.partner.profession}
+                  </Text>
                 </View>
-                <Text style={styles.partnerBio}>"{proposalData.partner.bio}"</Text>
+                <Text style={styles.partnerBio}>
+                  "{proposalData.partner.bio}"
+                </Text>
               </View>
 
               {/* Actions */}
               <View style={styles.proposalActions}>
                 {!isApproved ? (
                   <>
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={[styles.modalActionBtn, styles.rejectBtn]}
                       onPress={handleRejectProposal}
                     >
@@ -253,15 +292,15 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
                       <Text style={styles.rejectBtnText}>Reddet</Text>
                     </TouchableOpacity>
 
-                    <TouchableOpacity 
+                    <TouchableOpacity
                       style={[styles.modalActionBtn, styles.acceptBtn]}
                       onPress={handleAcceptProposal}
                     >
                       <LinearGradient
                         colors={Colors.gradients.primary}
                         style={styles.acceptBtnGradient}
-                        start={{x: 0, y: 0}}
-                        end={{x: 1, y: 0}}
+                        start={{ x: 0, y: 0 }}
+                        end={{ x: 1, y: 0 }}
                       >
                         <Ionicons name="checkmark" size={20} color="#fff" />
                         <Text style={styles.acceptBtnText}>Kabul Et</Text>
@@ -270,7 +309,12 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
                   </>
                 ) : (
                   <View style={styles.waitingContainer}>
-                    <Ionicons name="time-outline" size={24} color={Colors.primary} style={styles.waitingIcon} />
+                    <Ionicons
+                      name="time-outline"
+                      size={24}
+                      color={Colors.primary}
+                      style={styles.waitingIcon}
+                    />
                     <Text style={styles.waitingText}>
                       Karşı tarafın onaylaması bekleniyor...
                     </Text>
@@ -289,16 +333,16 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     paddingHorizontal: Spacing.lg,
-    justifyContent: 'space-between',
+    justifyContent: "space-between",
     paddingBottom: Spacing.md,
   },
   glowOrbContainer: {
-    ...StyleSheet.absoluteFillObject,
-    overflow: 'hidden',
+    ...StyleSheet.absoluteFill,
+    overflow: "hidden",
     zIndex: 0,
   },
   glowOrb1: {
-    position: 'absolute',
+    position: "absolute",
     top: -100,
     left: -100,
     width: 300,
@@ -308,7 +352,7 @@ const styles = StyleSheet.create({
     opacity: 0.8,
   },
   glowOrb2: {
-    position: 'absolute',
+    position: "absolute",
     top: 150,
     right: -150,
     width: 350,
@@ -323,14 +367,14 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   headerTopRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "space-between",
+    alignItems: "center",
     marginBottom: Spacing.md,
   },
   userPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surface,
     borderRadius: 20,
     paddingHorizontal: 12,
@@ -345,18 +389,18 @@ const styles = StyleSheet.create({
   userPillName: {
     color: Colors.text,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   onlinePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 5,
-    backgroundColor: 'rgba(16, 185, 129, 0.12)',
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
     borderRadius: 20,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderWidth: 1,
-    borderColor: 'rgba(16, 185, 129, 0.25)',
+    borderColor: "rgba(16, 185, 129, 0.25)",
   },
   onlineDot: {
     width: 6,
@@ -367,7 +411,7 @@ const styles = StyleSheet.create({
   onlineText: {
     color: Colors.success,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   headerTitle: {
     fontSize: 28,
@@ -377,8 +421,8 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   centerSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     marginVertical: Spacing.xl,
     zIndex: 1,
   },
@@ -386,7 +430,7 @@ const styles = StyleSheet.create({
     ...Typography.bodySecondary,
     marginTop: Spacing.lg,
     color: Colors.textSecondary,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   statusActive: {
     color: Colors.accent,
@@ -401,15 +445,15 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   filterHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingHorizontal: Spacing.xs,
     marginBottom: Spacing.sm,
     gap: 6,
   },
   filterTitle: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1.5,
   },
@@ -421,8 +465,8 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   filterItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surfaceElevated,
     borderRadius: 12,
     paddingVertical: Spacing.sm,
@@ -445,28 +489,28 @@ const styles = StyleSheet.create({
   filterText: {
     color: Colors.textSecondary,
     fontSize: 13,
-    fontWeight: '500',
+    fontWeight: "500",
   },
   filterTextActive: {
     color: Colors.text,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   modalOverlay: {
     flex: 1,
-    backgroundColor: 'rgba(5, 6, 10, 0.85)',
-    justifyContent: 'center',
-    alignItems: 'center',
+    backgroundColor: "rgba(5, 6, 10, 0.85)",
+    justifyContent: "center",
+    alignItems: "center",
     padding: Spacing.lg,
   },
   proposalCard: {
     backgroundColor: Colors.surface,
     borderRadius: 28,
-    width: '100%',
+    width: "100%",
     maxWidth: 340,
     borderWidth: 1,
     borderColor: Colors.border,
     padding: Spacing.lg,
-    alignItems: 'center',
+    alignItems: "center",
     shadowColor: Colors.accent,
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.2,
@@ -474,16 +518,16 @@ const styles = StyleSheet.create({
     elevation: 12,
   },
   proposalHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    width: '100%',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    width: "100%",
+    justifyContent: "space-between",
     marginBottom: Spacing.sm,
   },
   proposalHeaderTitle: {
     color: Colors.text,
     fontSize: 14,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 1.5,
   },
   timerBadge: {
@@ -496,24 +540,24 @@ const styles = StyleSheet.create({
   },
   timerBadgeText: {
     color: Colors.accent,
-    fontWeight: '700',
+    fontWeight: "700",
     fontSize: 12,
   },
   progressBarBg: {
-    width: '100%',
+    width: "100%",
     height: 4,
     backgroundColor: Colors.border,
     borderRadius: 2,
     marginBottom: Spacing.lg,
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   progressBar: {
-    height: '100%',
+    height: "100%",
     backgroundColor: Colors.accent,
   },
   partnerProfile: {
-    alignItems: 'center',
-    width: '100%',
+    alignItems: "center",
+    width: "100%",
     marginBottom: Spacing.xl,
   },
   partnerAvatarBorder: {
@@ -525,11 +569,11 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   partnerAvatarGradient: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
     borderRadius: 48,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   partnerAvatarEmoji: {
     fontSize: 48,
@@ -541,7 +585,7 @@ const styles = StyleSheet.create({
   partnerBadge: {
     backgroundColor: Colors.primaryGlow,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.3)',
+    borderColor: "rgba(139, 92, 246, 0.3)",
     borderRadius: 8,
     paddingHorizontal: Spacing.md,
     paddingVertical: 3,
@@ -550,59 +594,59 @@ const styles = StyleSheet.create({
   partnerBadgeText: {
     color: Colors.primary,
     fontSize: 11,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   partnerBio: {
     ...Typography.bodySecondary,
-    textAlign: 'center',
-    fontStyle: 'italic',
+    textAlign: "center",
+    fontStyle: "italic",
     paddingHorizontal: Spacing.sm,
   },
   proposalActions: {
-    flexDirection: 'row',
-    width: '100%',
+    flexDirection: "row",
+    width: "100%",
     gap: Spacing.md,
-    justifyContent: 'center',
+    justifyContent: "center",
   },
   modalActionBtn: {
     flex: 1,
     height: 52,
     borderRadius: 16,
-    justifyContent: 'center',
-    alignItems: 'center',
-    flexDirection: 'row',
+    justifyContent: "center",
+    alignItems: "center",
+    flexDirection: "row",
     gap: 6,
   },
   rejectBtn: {
-    backgroundColor: 'transparent',
+    backgroundColor: "transparent",
     borderWidth: 1.5,
     borderColor: Colors.error,
   },
   rejectBtnText: {
     color: Colors.error,
-    fontWeight: '700',
+    fontWeight: "700",
     fontSize: 14,
   },
   acceptBtn: {
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   acceptBtnGradient: {
-    width: '100%',
-    height: '100%',
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
+    width: "100%",
+    height: "100%",
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
     gap: 6,
   },
   acceptBtnText: {
-    color: '#fff',
-    fontWeight: '700',
+    color: "#fff",
+    fontWeight: "700",
     fontSize: 14,
   },
   waitingContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     paddingVertical: 12,
     gap: Spacing.sm,
   },
@@ -612,7 +656,7 @@ const styles = StyleSheet.create({
   waitingText: {
     color: Colors.textSecondary,
     fontSize: 13,
-    fontWeight: '600',
-    textAlign: 'center',
-  }
+    fontWeight: "600",
+    textAlign: "center",
+  },
 });

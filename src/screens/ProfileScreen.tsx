@@ -1,20 +1,20 @@
-import React, { useState } from 'react';
-import { 
-  StyleSheet, 
-  Text, 
-  View, 
-  TextInput, 
-  TouchableOpacity, 
-  ScrollView, 
-  FlatList, 
-  Alert 
-} from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, Typography } from '../theme/colors';
-import { useApp } from '../context/AppContext';
-import ScreenWrapper from '../components/ScreenWrapper';
-import { Friend } from '../types';
+import React, { useState } from "react";
+import {
+  StyleSheet,
+  Text,
+  View,
+  TextInput,
+  TouchableOpacity,
+  ScrollView,
+  FlatList,
+  Alert,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import { Colors, Spacing, Typography } from "../theme/colors";
+import { useApp } from "../context/AppContext";
+import ScreenWrapper from "../components/ScreenWrapper";
+import { Friend } from "../types";
 
 interface ProfessionOption {
   name: string;
@@ -22,18 +22,18 @@ interface ProfessionOption {
 }
 
 const PROFESSIONS: ProfessionOption[] = [
-  { name: 'Software Developer', emoji: '💻' },
-  { name: 'UI/UX Designer', emoji: '🎨' },
-  { name: 'Doctor', emoji: '🩺' },
-  { name: 'Teacher', emoji: '📚' },
-  { name: 'Marketing Specialist', emoji: '📈' },
-  { name: 'Artist', emoji: '🎭' },
-  { name: 'Student', emoji: '🎓' }
+  { name: "Software Developer", emoji: "💻" },
+  { name: "UI/UX Designer", emoji: "🎨" },
+  { name: "Doctor", emoji: "🩺" },
+  { name: "Teacher", emoji: "📚" },
+  { name: "Marketing Specialist", emoji: "📈" },
+  { name: "Artist", emoji: "🎭" },
+  { name: "Student", emoji: "🎓" },
 ];
 
 export default function ProfileScreen() {
   const { user, updateProfile, friends } = useApp();
-  
+
   const [name, setName] = useState<string>(user.name);
   const [selectedProf, setSelectedProf] = useState<string>(user.profession);
   const [bio, setBio] = useState<string>(user.bio);
@@ -42,17 +42,17 @@ export default function ProfileScreen() {
 
   const handleSave = () => {
     if (!name.trim()) {
-      Alert.alert('Hata', 'Lütfen adınızı girin.');
+      Alert.alert("Hata", "Lütfen adınızı girin.");
       return;
     }
     updateProfile({
       name: name.trim(),
       profession: selectedProf,
       bio: bio.trim(),
-      avatar: avatar
+      avatar: avatar,
     });
     setIsEditing(false);
-    Alert.alert('Başarılı', 'Profiliniz güncellendi.');
+    Alert.alert("Başarılı", "Profiliniz güncellendi.");
   };
 
   const handleProfessionChange = (prof: ProfessionOption) => {
@@ -60,7 +60,13 @@ export default function ProfileScreen() {
     setAvatar(prof.emoji); // Suggest default emoji
   };
 
-  const renderFriendItem = ({ item, index }: { item: Friend; index: number }) => (
+  const renderFriendItem = ({
+    item,
+    index,
+  }: {
+    item: Friend;
+    index: number;
+  }) => (
     <View style={styles.friendCard} key={`${item.name}-${index}`}>
       <View style={styles.friendAvatar}>
         <Text style={styles.friendEmoji}>{item.avatar}</Text>
@@ -69,9 +75,14 @@ export default function ProfileScreen() {
         <Text style={styles.friendName}>{item.name}</Text>
         <Text style={styles.friendProf}>{item.profession}</Text>
       </View>
-      <TouchableOpacity 
+      <TouchableOpacity
         style={styles.chatBtn}
-        onPress={() => Alert.alert('Mesaj Gönder', `${item.name} ile sohbet yakında aktif olacak!`)}
+        onPress={() =>
+          Alert.alert(
+            "Mesaj Gönder",
+            `${item.name} ile sohbet yakında aktif olacak!`,
+          )
+        }
       >
         <Ionicons name="chatbubble-outline" size={18} color={Colors.primary} />
       </TouchableOpacity>
@@ -80,7 +91,10 @@ export default function ProfileScreen() {
 
   return (
     <ScreenWrapper style={styles.container}>
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}
+      >
         {/* Header */}
         <View style={styles.header}>
           <Text style={Typography.h2}>Profilim</Text>
@@ -99,8 +113,8 @@ export default function ProfileScreen() {
                 <Text style={styles.badgeText}>{user.profession}</Text>
               </View>
               <Text style={styles.bioText}>"{user.bio}"</Text>
-              
-              <TouchableOpacity 
+
+              <TouchableOpacity
                 style={styles.editToggleBtn}
                 onPress={() => setIsEditing(true)}
               >
@@ -113,7 +127,7 @@ export default function ProfileScreen() {
             <View style={styles.editContainer}>
               <Text style={styles.label}>ADINIZ / RUMUZUNUZ</Text>
               <View style={styles.inputContainer}>
-                <TextInput 
+                <TextInput
                   style={styles.input}
                   value={name}
                   onChangeText={setName}
@@ -124,8 +138,8 @@ export default function ProfileScreen() {
               </View>
 
               <Text style={styles.label}>MESLEĞİNİZ</Text>
-              <ScrollView 
-                horizontal 
+              <ScrollView
+                horizontal
                 showsHorizontalScrollIndicator={false}
                 style={styles.horizontalScroll}
                 contentContainerStyle={styles.horizontalContent}
@@ -135,11 +149,19 @@ export default function ProfileScreen() {
                   return (
                     <TouchableOpacity
                       key={prof.name}
-                      style={[styles.profItem, isSelected && styles.profItemActive]}
+                      style={[
+                        styles.profItem,
+                        isSelected && styles.profItemActive,
+                      ]}
                       onPress={() => handleProfessionChange(prof)}
                     >
                       <Text style={styles.profEmojiText}>{prof.emoji}</Text>
-                      <Text style={[styles.profItemText, isSelected && styles.profItemTextActive]}>
+                      <Text
+                        style={[
+                          styles.profItemText,
+                          isSelected && styles.profItemTextActive,
+                        ]}
+                      >
                         {prof.name}
                       </Text>
                     </TouchableOpacity>
@@ -149,7 +171,7 @@ export default function ProfileScreen() {
 
               <Text style={styles.label}>AÇIKLAMANIZ (BİO)</Text>
               <View style={[styles.inputContainer, styles.textAreaContainer]}>
-                <TextInput 
+                <TextInput
                   style={[styles.input, styles.textArea]}
                   value={bio}
                   onChangeText={setBio}
@@ -162,37 +184,42 @@ export default function ProfileScreen() {
 
               <Text style={styles.label}>AVATAR EMOJİSİ</Text>
               <View style={styles.avatarRow}>
-                {['💻', '🎨', '🩺', '📚', '📈', '🎭', '🎓', '✨'].map((emoji) => {
-                  const isSelected = avatar === emoji;
-                  return (
-                    <TouchableOpacity
-                      key={emoji}
-                      style={[styles.avatarButton, isSelected && styles.avatarActive]}
-                      onPress={() => setAvatar(emoji)}
-                    >
-                      <Text style={styles.avatarEmojiSmall}>{emoji}</Text>
-                    </TouchableOpacity>
-                  );
-                })}
+                {["💻", "🎨", "🩺", "📚", "📈", "🎭", "🎓", "✨"].map(
+                  (emoji) => {
+                    const isSelected = avatar === emoji;
+                    return (
+                      <TouchableOpacity
+                        key={emoji}
+                        style={[
+                          styles.avatarButton,
+                          isSelected && styles.avatarActive,
+                        ]}
+                        onPress={() => setAvatar(emoji)}
+                      >
+                        <Text style={styles.avatarEmojiSmall}>{emoji}</Text>
+                      </TouchableOpacity>
+                    );
+                  },
+                )}
               </View>
 
               <View style={styles.editActionsRow}>
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={[styles.actionBtn, styles.cancelBtn]}
                   onPress={() => setIsEditing(false)}
                 >
                   <Text style={styles.cancelBtnText}>İptal</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity 
+                <TouchableOpacity
                   style={[styles.actionBtn, styles.saveBtn]}
                   onPress={handleSave}
                 >
                   <LinearGradient
                     colors={Colors.gradients.primary}
                     style={styles.saveBtnGradient}
-                    start={{x:0, y:0}}
-                    end={{x:1, y:0}}
+                    start={{ x: 0, y: 0 }}
+                    end={{ x: 1, y: 0 }}
                   >
                     <Text style={styles.saveBtnText}>Kaydet</Text>
                   </LinearGradient>
@@ -204,7 +231,9 @@ export default function ProfileScreen() {
 
         {/* Friends / Connections Section */}
         <View style={styles.connectionsSection}>
-          <Text style={styles.connectionsTitle}>BAĞLANTILARIM ({friends.length})</Text>
+          <Text style={styles.connectionsTitle}>
+            BAĞLANTILARIM ({friends.length})
+          </Text>
           {friends.length > 0 ? (
             <FlatList
               data={friends}
@@ -215,9 +244,14 @@ export default function ProfileScreen() {
             />
           ) : (
             <View style={styles.emptyFriendsCard}>
-              <Ionicons name="people-outline" size={36} color={Colors.textMuted} />
+              <Ionicons
+                name="people-outline"
+                size={36}
+                color={Colors.textMuted}
+              />
               <Text style={styles.emptyFriendsText}>
-                Henüz kurulmuş bir bağlantı yok. Eşleşme yaparak arkadaş edinebilirsiniz!
+                Henüz kurulmuş bir bağlantı yok. Eşleşme yaparak arkadaş
+                edinebilirsiniz!
               </Text>
             </View>
           )}
@@ -248,15 +282,15 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.xl,
   },
   viewContainer: {
-    alignItems: 'center',
+    alignItems: "center",
   },
   avatarCircle: {
     width: 96,
     height: 96,
     borderRadius: 48,
     backgroundColor: Colors.surfaceElevated,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 2,
     borderColor: Colors.border,
     marginBottom: Spacing.md,
@@ -269,7 +303,7 @@ const styles = StyleSheet.create({
   },
   badge: {
     backgroundColor: Colors.primaryGlow,
-    borderColor: 'rgba(139, 92, 246, 0.3)',
+    borderColor: "rgba(139, 92, 246, 0.3)",
     borderWidth: 1,
     borderRadius: 8,
     paddingHorizontal: Spacing.md,
@@ -279,18 +313,18 @@ const styles = StyleSheet.create({
   badgeText: {
     color: Colors.primary,
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   bioText: {
     ...Typography.bodySecondary,
-    textAlign: 'center',
-    fontStyle: 'italic',
+    textAlign: "center",
+    fontStyle: "italic",
     marginBottom: Spacing.lg,
     paddingHorizontal: Spacing.md,
   },
   editToggleBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surfaceElevated,
     borderWidth: 1,
     borderColor: Colors.border,
@@ -300,16 +334,16 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   editToggleBtnText: {
-    color: '#FFF',
+    color: "#FFF",
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   editContainer: {
-    width: '100%',
+    width: "100%",
   },
   label: {
     fontSize: 9,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1.5,
     marginBottom: Spacing.sm,
@@ -321,7 +355,7 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     paddingHorizontal: Spacing.md,
     height: 50,
-    justifyContent: 'center',
+    justifyContent: "center",
     marginBottom: Spacing.md,
   },
   input: {
@@ -330,12 +364,12 @@ const styles = StyleSheet.create({
   },
   textAreaContainer: {
     height: 80,
-    alignItems: 'flex-start',
+    alignItems: "flex-start",
     paddingVertical: Spacing.sm,
   },
   textArea: {
-    height: '100%',
-    textAlignVertical: 'top',
+    height: "100%",
+    textAlignVertical: "top",
   },
   horizontalScroll: {
     marginHorizontal: -Spacing.lg,
@@ -346,8 +380,8 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   profItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surfaceElevated,
     borderRadius: 10,
     paddingVertical: 8,
@@ -366,15 +400,15 @@ const styles = StyleSheet.create({
   profItemText: {
     color: Colors.textSecondary,
     fontSize: 12,
-    fontWeight: '500',
+    fontWeight: "500",
   },
   profItemTextActive: {
     color: Colors.text,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   avatarRow: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: 8,
     marginBottom: Spacing.lg,
   },
@@ -383,8 +417,8 @@ const styles = StyleSheet.create({
     height: 40,
     backgroundColor: Colors.surfaceElevated,
     borderRadius: 10,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.borderLight,
   },
@@ -396,46 +430,46 @@ const styles = StyleSheet.create({
     fontSize: 18,
   },
   editActionsRow: {
-    flexDirection: 'row',
+    flexDirection: "row",
     gap: Spacing.md,
   },
   actionBtn: {
     flex: 1,
     height: 46,
     borderRadius: 12,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   cancelBtn: {
-    backgroundColor: 'transparent',
+    backgroundColor: "transparent",
     borderWidth: 1,
     borderColor: Colors.border,
   },
   cancelBtnText: {
     color: Colors.textSecondary,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   saveBtn: {
-    overflow: 'hidden',
+    overflow: "hidden",
   },
   saveBtnGradient: {
-    width: '100%',
-    height: '100%',
-    justifyContent: 'center',
-    alignItems: 'center',
+    width: "100%",
+    height: "100%",
+    justifyContent: "center",
+    alignItems: "center",
   },
   saveBtnText: {
-    color: '#FFF',
+    color: "#FFF",
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   connectionsSection: {
-    width: '100%',
+    width: "100%",
   },
   connectionsTitle: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1.5,
     marginBottom: Spacing.md,
@@ -445,8 +479,8 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   friendCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surface,
     borderWidth: 1,
     borderColor: Colors.border,
@@ -458,8 +492,8 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     backgroundColor: Colors.surfaceElevated,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.border,
     marginRight: Spacing.md,
@@ -473,7 +507,7 @@ const styles = StyleSheet.create({
   friendName: {
     color: Colors.text,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   friendProf: {
     color: Colors.textSecondary,
@@ -484,8 +518,8 @@ const styles = StyleSheet.create({
     height: 36,
     borderRadius: 18,
     backgroundColor: Colors.surfaceElevated,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.border,
   },
@@ -495,14 +529,14 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
     borderRadius: 20,
     padding: Spacing.lg,
-    alignItems: 'center',
+    alignItems: "center",
     gap: Spacing.sm,
   },
   emptyFriendsText: {
     color: Colors.textMuted,
     fontSize: 13,
-    textAlign: 'center',
+    textAlign: "center",
     lineHeight: 18,
     paddingHorizontal: Spacing.md,
-  }
+  },
 });

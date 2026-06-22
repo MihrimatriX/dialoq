@@ -1,19 +1,19 @@
-import React from 'react';
-import { Platform } from 'react-native';
-import { NavigationContainer } from '@react-navigation/native';
-import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
-import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { Colors } from '../theme/colors';
-import { useApp } from '../context/AppContext';
+import React from "react";
+import { Platform, ActivityIndicator, View, StyleSheet } from "react-native";
+import { NavigationContainer } from "@react-navigation/native";
+import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
+import { Ionicons } from "@expo/vector-icons";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { Colors } from "../theme/colors";
+import { useApp } from "../context/AppContext";
 
-import OnboardingScreen from '../screens/OnboardingScreen';
-import MatchScreen from '../screens/MatchScreen';
-import RoomsListScreen from '../screens/RoomsListScreen';
-import CallScreen from '../screens/CallScreen';
-import RoomScreen from '../screens/RoomScreen';
-import ProfileScreen from '../screens/ProfileScreen';
+import OnboardingScreen from "../screens/OnboardingScreen";
+import MatchScreen from "../screens/MatchScreen";
+import RoomsListScreen from "../screens/RoomsListScreen";
+import CallScreen from "../screens/CallScreen";
+import RoomScreen from "../screens/RoomScreen";
+import ProfileScreen from "../screens/ProfileScreen";
 
 // Navigation Parameter Lists
 export type RootStackParamList = {
@@ -34,7 +34,8 @@ const Tab = createBottomTabNavigator<TabParamList>();
 
 function MainTabs() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight = 56 + Math.max(insets.bottom, Platform.OS === 'android' ? 8 : 0);
+  const tabBarHeight =
+    56 + Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
 
   return (
     <Tab.Navigator
@@ -48,12 +49,15 @@ function MainTabs() {
           borderTopWidth: 1,
           borderTopColor: Colors.border,
           height: tabBarHeight,
-          paddingBottom: Math.max(insets.bottom, Platform.OS === 'ios' ? 20 : 8),
+          paddingBottom: Math.max(
+            insets.bottom,
+            Platform.OS === "ios" ? 20 : 8,
+          ),
           paddingTop: 8,
         },
         tabBarLabelStyle: {
           fontSize: 11,
-          fontWeight: '600',
+          fontWeight: "600",
         },
       }}
     >
@@ -61,10 +65,10 @@ function MainTabs() {
         name="Match"
         component={MatchScreen}
         options={{
-          tabBarLabel: 'Ana Sayfa',
+          tabBarLabel: "Ana Sayfa",
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
-              name={focused ? 'home' : 'home-outline'}
+              name={focused ? "home" : "home-outline"}
               size={size}
               color={color}
             />
@@ -75,10 +79,10 @@ function MainTabs() {
         name="Rooms"
         component={RoomsListScreen}
         options={{
-          tabBarLabel: 'Odalar',
+          tabBarLabel: "Odalar",
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
-              name={focused ? 'radio' : 'radio-outline'}
+              name={focused ? "radio" : "radio-outline"}
               size={size}
               color={color}
             />
@@ -89,10 +93,10 @@ function MainTabs() {
         name="Profile"
         component={ProfileScreen}
         options={{
-          tabBarLabel: 'Profil',
+          tabBarLabel: "Profil",
           tabBarIcon: ({ color, size, focused }) => (
             <Ionicons
-              name={focused ? 'person' : 'person-outline'}
+              name={focused ? "person" : "person-outline"}
               size={size}
               color={color}
             />
@@ -104,7 +108,15 @@ function MainTabs() {
 }
 
 export default function AppNavigator() {
-  const { isOnboarded } = useApp();
+  const { isOnboarded, isHydrated } = useApp();
+
+  if (!isHydrated) {
+    return (
+      <View style={styles.boot}>
+        <ActivityIndicator size="large" color={Colors.primary} />
+      </View>
+    );
+  }
 
   return (
     <NavigationContainer>
@@ -118,7 +130,7 @@ export default function AppNavigator() {
               name="CallScreen"
               component={CallScreen}
               options={{
-                animation: 'slide_from_bottom',
+                animation: "slide_from_bottom",
                 gestureEnabled: false,
               }}
             />
@@ -126,7 +138,7 @@ export default function AppNavigator() {
               name="RoomScreen"
               component={RoomScreen}
               options={{
-                animation: 'slide_from_bottom',
+                animation: "slide_from_bottom",
                 gestureEnabled: false,
               }}
             />
@@ -136,3 +148,12 @@ export default function AppNavigator() {
     </NavigationContainer>
   );
 }
+
+const styles = StyleSheet.create({
+  boot: {
+    flex: 1,
+    backgroundColor: Colors.background,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+});

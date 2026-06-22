@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useRef, useCallback, useState } from "react";
 import {
   StyleSheet,
   Text,
@@ -6,20 +6,21 @@ import {
   TouchableOpacity,
   ScrollView,
   Alert,
-} from 'react-native';
-import { WebView, WebViewMessageEvent } from 'react-native-webview';
-import { Audio } from 'expo-av';
-import { Ionicons } from '@expo/vector-icons';
-import { Colors, Spacing, Typography } from '../theme/colors';
-import { useApp } from '../context/AppContext';
-import ScreenWrapper from '../components/ScreenWrapper';
-import AudioVisualizer from '../components/AudioVisualizer';
-import { getRoomWebRtcHtml } from '../utils/roomWebRtcHtml';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
-import { RoomParticipant } from '../types';
+  ActivityIndicator,
+} from "react-native";
+import { WebView, WebViewMessageEvent } from "react-native-webview";
+import { Audio } from "expo-av";
+import { Ionicons } from "@expo/vector-icons";
+import { Colors, Spacing, Typography } from "../theme/colors";
+import { useApp } from "../context/AppContext";
+import ScreenWrapper from "../components/ScreenWrapper";
+import AudioVisualizer from "../components/AudioVisualizer";
+import { getRoomWebRtcHtml } from "../utils/roomWebRtcHtml";
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { RootStackParamList } from "../navigation/AppNavigator";
+import { RoomParticipant } from "../types";
 
-type RoomScreenProps = NativeStackScreenProps<RootStackParamList, 'RoomScreen'>;
+type RoomScreenProps = NativeStackScreenProps<RootStackParamList, "RoomScreen">;
 
 interface ParticipantAvatarProps {
   participant: RoomParticipant;
@@ -28,7 +29,12 @@ interface ParticipantAvatarProps {
   size?: number;
 }
 
-function ParticipantAvatar({ participant, isSpeaker, isMe, size = 72 }: ParticipantAvatarProps) {
+function ParticipantAvatar({
+  participant,
+  isSpeaker,
+  isMe,
+  size = 72,
+}: ParticipantAvatarProps) {
   return (
     <View style={styles.participantItem}>
       <View
@@ -49,7 +55,7 @@ function ParticipantAvatar({ participant, isSpeaker, isMe, size = 72 }: Particip
         )}
       </View>
       <Text style={styles.participantName} numberOfLines={1}>
-        {isMe ? 'Sen' : participant.name}
+        {isMe ? "Sen" : participant.name}
       </Text>
       <Text style={styles.participantProf} numberOfLines={1}>
         {participant.profession}
@@ -76,10 +82,16 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [audioReady, setAudioReady] = useState<boolean>(false);
 
-  const isSpeaker = currentRoom?.activeSpeakers?.some((s) => s.id === socketId);
-  const isListener = currentRoom?.listeners?.some((l) => l.id === socketId);
-  const isHost = currentRoom?.activeSpeakers?.[0]?.id === socketId;
-  const hasRaisedHand = currentRoom?.handRaises?.some((h) => h.id === socketId);
+  const mySocketId = socketId ?? "";
+
+  const isSpeaker = currentRoom?.activeSpeakers?.some(
+    (s) => s.id === mySocketId,
+  );
+  const isListener = currentRoom?.listeners?.some((l) => l.id === mySocketId);
+  const isHost = currentRoom?.activeSpeakers?.[0]?.id === mySocketId;
+  const hasRaisedHand = currentRoom?.handRaises?.some(
+    (h) => h.id === mySocketId,
+  );
 
   const forwardSignalToWebView = useCallback((payload: any) => {
     const script = `
@@ -97,7 +109,7 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
   }, [currentRoom?.id, subscribeRoomWebRTCSignals, forwardSignalToWebView]);
 
   useEffect(() => {
-    if (!currentRoom?.activeSpeakers || !socketId) return;
+    if (!currentRoom?.activeSpeakers || !mySocketId) return;
     const speakersJson = JSON.stringify(currentRoom.activeSpeakers);
     const script = `
       if (window.updateSpeakers) {
@@ -106,14 +118,14 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
       true;
     `;
     webViewRef.current?.injectJavaScript(script);
-  }, [currentRoom?.activeSpeakers, socketId]);
+  }, [currentRoom?.activeSpeakers, mySocketId]);
 
   useEffect(() => {
     async function setupAudio() {
       try {
         const { status } = await Audio.requestPermissionsAsync();
-        if (status !== 'granted') {
-          Alert.alert('Mikrofon İzni', 'Konuşmak için mikrofon izni gerekli.');
+        if (status !== "granted") {
+          Alert.alert("Mikrofon İzni", "Konuşmak için mikrofon izni gerekli.");
           return;
         }
         await Audio.setAudioModeAsync({
@@ -123,7 +135,7 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
           shouldDuckAndroid: true,
         });
       } catch (err) {
-        console.error('Room audio setup error:', err);
+        console.error("Room audio setup error:", err);
       }
     }
     setupAudio();
@@ -136,8 +148,8 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
 
   useEffect(() => {
     if (roomError) {
-      Alert.alert('Oda Hatası', roomError, [
-        { text: 'Tamam', onPress: () => navigation.goBack() },
+      Alert.alert("Oda Hatası", roomError, [
+        { text: "Tamam", onPress: () => navigation.goBack() },
       ]);
     }
   }, [roomError, navigation]);
@@ -145,15 +157,15 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
   const handleWebViewMessage = (event: WebViewMessageEvent) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === 'room-webrtc-signal') {
+      if (data.type === "room-webrtc-signal") {
         emitRoomWebRTCSignal(data.roomId, data.targetId, data.signal);
-      } else if (data.type === 'room-audio-ready') {
+      } else if (data.type === "room-audio-ready") {
         setAudioReady(true);
-      } else if (data.type === 'room-error') {
-        console.error('Room WebRTC error:', data.message);
+      } else if (data.type === "room-error") {
+        console.error("Room WebRTC error:", data.message);
       }
     } catch (err) {
-      console.error('Room WebView message error:', err);
+      console.error("Room WebView message error:", err);
     }
   };
 
@@ -172,31 +184,37 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
     }
   };
 
-  if (!currentRoom || !socketId) {
+  if (!currentRoom) {
     return (
-      <ScreenWrapper edges={['top', 'bottom', 'left', 'right']}>
+      <ScreenWrapper edges={["top", "bottom", "left", "right"]}>
         <View style={styles.loadingContainer}>
+          <ActivityIndicator size="large" color={Colors.primary} />
           <Text style={styles.loadingText}>Odaya bağlanılıyor...</Text>
         </View>
       </ScreenWrapper>
     );
   }
 
-  const htmlContent = getRoomWebRtcHtml(currentRoom.id, socketId);
+  const htmlContent = getRoomWebRtcHtml(currentRoom.id, mySocketId);
 
   return (
-    <ScreenWrapper edges={['top', 'bottom', 'left', 'right']} style={styles.container}>
+    <ScreenWrapper
+      edges={["top", "bottom", "left", "right"]}
+      style={styles.container}
+    >
       <WebView
         {...({
           ref: webViewRef,
-          source: { html: htmlContent, baseUrl: 'http://localhost' },
+          source: { html: htmlContent, baseUrl: "http://localhost" },
           style: styles.hiddenWebView,
-          originWhitelist: ['*'],
+          originWhitelist: ["*"],
           allowsInlineMediaPlayback: true,
           mediaPlaybackRequiresUserAction: false,
           javaScriptEnabled: true,
           onPermissionRequest: (event: any) => {
-            event.nativeEvent.request.grant(event.nativeEvent.request.resources);
+            event.nativeEvent.request.grant(
+              event.nativeEvent.request.resources,
+            );
           },
           onMessage: handleWebViewMessage,
         } as any)}
@@ -211,7 +229,9 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
           <Text style={styles.topicLabel}>
             {currentRoom.topicEmoji} {currentRoom.topic}
           </Text>
-          <Text style={styles.roomTitle} numberOfLines={2}>{currentRoom.title}</Text>
+          <Text style={styles.roomTitle} numberOfLines={2}>
+            {currentRoom.title}
+          </Text>
         </View>
         <View style={styles.countBadge}>
           <Ionicons name="people" size={14} color={Colors.primary} />
@@ -227,10 +247,16 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
         <View style={styles.stageSection}>
           <View style={styles.sectionHeader}>
             <Ionicons name="mic" size={16} color={Colors.primary} />
-            <Text style={styles.sectionTitle}>KÜRSÜ ({currentRoom.activeSpeakers.length}/8)</Text>
+            <Text style={styles.sectionTitle}>
+              KÜRSÜ ({currentRoom.activeSpeakers.length}/8)
+            </Text>
             {audioReady && isSpeaker && (
               <View style={styles.audioLivePill}>
-                <AudioVisualizer isActive={!isMuted} color={Colors.success} barCount={4} />
+                <AudioVisualizer
+                  isActive={!isMuted}
+                  color={Colors.success}
+                  barCount={4}
+                />
               </View>
             )}
           </View>
@@ -241,7 +267,7 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
                 key={speaker.id}
                 participant={speaker}
                 isSpeaker
-                isMe={speaker.id === socketId}
+                isMe={speaker.id === mySocketId}
               />
             ))}
             {currentRoom.activeSpeakers.length === 0 && (
@@ -285,7 +311,7 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
                 key={listener.id}
                 participant={listener}
                 isSpeaker={false}
-                isMe={listener.id === socketId}
+                isMe={listener.id === mySocketId}
                 size={56}
               />
             ))}
@@ -304,36 +330,46 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
               onPress={() => setIsMuted(!isMuted)}
             >
               <Ionicons
-                name={isMuted ? 'mic-off' : 'mic'}
+                name={isMuted ? "mic-off" : "mic"}
                 size={22}
                 color={isMuted ? Colors.accent : Colors.text}
               />
             </TouchableOpacity>
-            <TouchableOpacity style={styles.stageDownBtn} onPress={handleStageAction}>
-              <Ionicons name="arrow-down-circle" size={20} color={Colors.warning} />
+            <TouchableOpacity
+              style={styles.stageDownBtn}
+              onPress={handleStageAction}
+            >
+              <Ionicons
+                name="arrow-down-circle"
+                size={20}
+                color={Colors.warning}
+              />
               <Text style={styles.stageDownText}>Kürsüden İn</Text>
             </TouchableOpacity>
           </>
         ) : (
           <TouchableOpacity
-            style={[styles.raiseHandBtn, hasRaisedHand && styles.raiseHandBtnWaiting]}
+            style={[
+              styles.raiseHandBtn,
+              hasRaisedHand && styles.raiseHandBtnWaiting,
+            ]}
             onPress={handleStageAction}
             disabled={hasRaisedHand}
           >
             <Ionicons
-              name={hasRaisedHand ? 'hourglass' : 'hand-left'}
+              name={hasRaisedHand ? "hourglass" : "hand-left"}
               size={22}
               color="#fff"
             />
             <Text style={styles.raiseHandText}>
-              {hasRaisedHand ? 'Onay Bekleniyor...' : 'El Kaldır & Konuş'}
+              {hasRaisedHand ? "Onay Bekleniyor..." : "El Kaldır & Konuş"}
             </Text>
           </TouchableOpacity>
         )}
 
         <View style={styles.roleBadge}>
           <Text style={styles.roleText}>
-            {isSpeaker ? '🎙️ Konuşmacı' : isListener ? '👂 Dinleyici' : '...'}
+            {isSpeaker ? "🎙️ Konuşmacı" : isListener ? "👂 Dinleyici" : "..."}
           </Text>
         </View>
       </View>
@@ -348,27 +384,27 @@ const styles = StyleSheet.create({
   hiddenWebView: {
     width: 0,
     height: 0,
-    position: 'absolute',
+    position: "absolute",
     opacity: 0,
   },
   loadingContainer: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   loadingText: {
     color: Colors.primary,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   topBar: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
+    flexDirection: "row",
+    alignItems: "flex-start",
     marginBottom: Spacing.md,
     gap: Spacing.sm,
   },
   leaveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surface,
     borderRadius: 20,
     paddingHorizontal: 12,
@@ -380,7 +416,7 @@ const styles = StyleSheet.create({
   leaveText: {
     color: Colors.text,
     fontSize: 13,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   roomMeta: {
     flex: 1,
@@ -388,7 +424,7 @@ const styles = StyleSheet.create({
   topicLabel: {
     color: Colors.textSecondary,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: "600",
     marginBottom: 2,
   },
   roomTitle: {
@@ -397,20 +433,20 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
   countBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.primaryGlow,
     borderRadius: 12,
     paddingHorizontal: 10,
     paddingVertical: 6,
     gap: 4,
     borderWidth: 1,
-    borderColor: 'rgba(139, 92, 246, 0.3)',
+    borderColor: "rgba(139, 92, 246, 0.3)",
   },
   countText: {
     color: Colors.primary,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   scrollArea: {
     flex: 1,
@@ -427,14 +463,14 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   sectionHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
     marginBottom: Spacing.md,
   },
   sectionTitle: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1.2,
     flex: 1,
@@ -444,19 +480,19 @@ const styles = StyleSheet.create({
     height: 20,
   },
   speakersGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.md,
-    justifyContent: 'flex-start',
+    justifyContent: "flex-start",
   },
   participantItem: {
-    alignItems: 'center',
+    alignItems: "center",
     width: 80,
   },
   participantAvatar: {
     backgroundColor: Colors.surfaceElevated,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 2,
     borderColor: Colors.border,
     marginBottom: 6,
@@ -472,15 +508,15 @@ const styles = StyleSheet.create({
     borderColor: Colors.accent,
   },
   micBadge: {
-    position: 'absolute',
+    position: "absolute",
     bottom: -2,
     right: -2,
     width: 20,
     height: 20,
     borderRadius: 10,
     backgroundColor: Colors.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 2,
     borderColor: Colors.surface,
   },
@@ -490,20 +526,20 @@ const styles = StyleSheet.create({
   participantName: {
     color: Colors.text,
     fontSize: 11,
-    fontWeight: '700',
-    textAlign: 'center',
+    fontWeight: "700",
+    textAlign: "center",
     maxWidth: 80,
   },
   participantProf: {
     color: Colors.textMuted,
     fontSize: 9,
-    textAlign: 'center',
+    textAlign: "center",
     maxWidth: 80,
   },
   emptyStageText: {
     color: Colors.textMuted,
     fontSize: 13,
-    fontStyle: 'italic',
+    fontStyle: "italic",
   },
   handRaiseSection: {
     backgroundColor: Colors.surface,
@@ -514,8 +550,8 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   handRaiseRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingVertical: 8,
     gap: Spacing.sm,
   },
@@ -528,15 +564,15 @@ const styles = StyleSheet.create({
   handRaiseName: {
     color: Colors.text,
     fontSize: 14,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   handRaiseProf: {
     color: Colors.textSecondary,
     fontSize: 11,
   },
   approveBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.primary,
     borderRadius: 12,
     paddingHorizontal: 12,
@@ -544,9 +580,9 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   approveBtnText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   listenersSection: {
     backgroundColor: Colors.surface,
@@ -556,18 +592,18 @@ const styles = StyleSheet.create({
     borderColor: Colors.border,
   },
   listenersGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+    flexDirection: "row",
+    flexWrap: "wrap",
     gap: Spacing.sm,
   },
   emptyListenersText: {
     color: Colors.textMuted,
     fontSize: 13,
-    fontStyle: 'italic',
+    fontStyle: "italic",
   },
   bottomBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: Spacing.sm,
     paddingTop: Spacing.sm,
     paddingBottom: Spacing.xs,
@@ -577,8 +613,8 @@ const styles = StyleSheet.create({
     height: 52,
     borderRadius: 26,
     backgroundColor: Colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.border,
   },
@@ -588,9 +624,9 @@ const styles = StyleSheet.create({
   },
   stageDownBtn: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: Colors.surface,
     borderRadius: 16,
     paddingVertical: 14,
@@ -601,13 +637,13 @@ const styles = StyleSheet.create({
   stageDownText: {
     color: Colors.warning,
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   raiseHandBtn: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
     backgroundColor: Colors.primary,
     borderRadius: 16,
     paddingVertical: 16,
@@ -626,9 +662,9 @@ const styles = StyleSheet.create({
     elevation: 0,
   },
   raiseHandText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 14,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   roleBadge: {
     backgroundColor: Colors.surfaceElevated,
@@ -641,6 +677,6 @@ const styles = StyleSheet.create({
   roleText: {
     color: Colors.textSecondary,
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: "600",
   },
 });

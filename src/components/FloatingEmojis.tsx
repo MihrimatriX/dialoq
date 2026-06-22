@@ -1,5 +1,5 @@
-import React, { useEffect, useRef } from 'react';
-import { StyleSheet, Text, Animated } from 'react-native';
+import React, { useEffect, useRef } from "react";
+import { StyleSheet, Text, Animated } from "react-native";
 
 export interface EmojiItem {
   id: string;
@@ -56,7 +56,7 @@ function FloatingEmojiItem({ emoji, onComplete }: FloatingEmojiItemProps) {
         toValue: 0,
         duration: duration * 0.6,
         useNativeDriver: true,
-      })
+      }),
     ]);
 
     Animated.parallel([riseAnim, swayAnim, fadeAnim]).start(() => {
@@ -69,13 +69,10 @@ function FloatingEmojiItem({ emoji, onComplete }: FloatingEmojiItemProps) {
       style={[
         styles.emojiContainer,
         {
-          transform: [
-            { translateY: animatedY },
-            { translateX: animatedX }
-          ],
+          transform: [{ translateY: animatedY }, { translateX: animatedX }],
           opacity: animatedOpacity,
           left: emoji.x,
-        }
+        },
       ]}
     >
       <Text style={styles.emojiText}>{emoji.symbol}</Text>
@@ -88,7 +85,10 @@ interface FloatingEmojisProps {
   onEmojiComplete: (id: string) => void;
 }
 
-export default function FloatingEmojis({ emojis, onEmojiComplete }: FloatingEmojisProps) {
+export default function FloatingEmojis({
+  emojis,
+  onEmojiComplete,
+}: FloatingEmojisProps) {
   return (
     <>
       {emojis.map((emoji) => (
@@ -104,11 +104,11 @@ export default function FloatingEmojis({ emojis, onEmojiComplete }: FloatingEmoj
 
 const styles = StyleSheet.create({
   emojiContainer: {
-    position: 'absolute',
+    position: "absolute",
     bottom: 80,
     zIndex: 9999,
   },
   emojiText: {
     fontSize: 32,
-  }
+  },
 });

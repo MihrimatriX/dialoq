@@ -1,19 +1,23 @@
-import React, { useState, useEffect, useRef, useCallback } from 'react';
-import { StyleSheet, Text, View, TouchableOpacity, Alert } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Ionicons } from '@expo/vector-icons';
-import { WebView, WebViewMessageEvent } from 'react-native-webview';
-import { Audio } from 'expo-av';
-import { Colors, Spacing, Typography } from '../theme/colors';
-import { useApp } from '../context/AppContext';
-import AudioVisualizer from '../components/AudioVisualizer';
-import ScreenWrapper from '../components/ScreenWrapper';
-import { NativeStackScreenProps } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/AppNavigator';
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { StyleSheet, Text, View, TouchableOpacity, Alert } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Ionicons } from "@expo/vector-icons";
+import { WebView, WebViewMessageEvent } from "react-native-webview";
+import { Audio } from "expo-av";
+import { Colors, Spacing, Typography } from "../theme/colors";
+import { useApp } from "../context/AppContext";
+import AudioVisualizer from "../components/AudioVisualizer";
+import ScreenWrapper from "../components/ScreenWrapper";
+import { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { RootStackParamList } from "../navigation/AppNavigator";
 
-type CallScreenProps = NativeStackScreenProps<RootStackParamList, 'CallScreen'>;
+type CallScreenProps = NativeStackScreenProps<RootStackParamList, "CallScreen">;
 
-const getCallHtml = (roomId: string | null, partnerId: string | undefined, isInitiator: boolean | undefined): string => `
+const getCallHtml = (
+  roomId: string | null,
+  partnerId: string | undefined,
+  isInitiator: boolean | undefined,
+): string => `
 <!DOCTYPE html>
 <html>
 <head>
@@ -192,6 +196,7 @@ export default function CallScreen({ navigation }: CallScreenProps) {
     emitWebRTCSignal,
     subscribeWebRTCSignals,
     setAudioConnected,
+    resetCallState,
   } = useApp();
 
   const {
@@ -229,11 +234,11 @@ export default function CallScreen({ navigation }: CallScreenProps) {
     async function setupAudio() {
       try {
         const { status: audioStatus } = await Audio.requestPermissionsAsync();
-        if (audioStatus !== 'granted') {
+        if (audioStatus !== "granted") {
           Alert.alert(
-            'Mikrofon İzni Gerekli',
-            'Görüşme yapabilmeniz için uygulamanın cihaz mikrofonuna erişimi olmalıdır.',
-            [{ text: 'Tamam' }]
+            "Mikrofon İzni Gerekli",
+            "Görüşme yapabilmeniz için uygulamanın cihaz mikrofonuna erişimi olmalıdır.",
+            [{ text: "Tamam" }],
           );
           return;
         }
@@ -246,7 +251,7 @@ export default function CallScreen({ navigation }: CallScreenProps) {
           staysActiveInBackground: false,
         });
       } catch (err) {
-        console.error('Audio setup error:', err);
+        console.error("Audio setup error:", err);
       }
     }
     setupAudio();
@@ -258,28 +263,40 @@ export default function CallScreen({ navigation }: CallScreenProps) {
   }, [isMuted]);
 
   useEffect(() => {
-    if (status === 'ended') {
+    if (status === "ended") {
       Alert.alert(
-        'Görüşme Sonlandı',
-        'Görüşme bitti ya da karşı taraf ayrıldı.',
-        [{ text: 'Tamam', onPress: () => navigation.goBack() }]
+        "Görüşme Sonlandı",
+        "Görüşme bitti ya da karşı taraf ayrıldı.",
+        [
+          {
+            text: "Tamam",
+            onPress: () => {
+              resetCallState();
+              navigation.goBack();
+            },
+          },
+        ],
       );
       return undefined;
     }
 
-    if (timeLeft <= 0 && status === 'connected') {
+    if (timeLeft <= 0 && status === "connected") {
       if (callRoomId) endMatchCall(callRoomId);
-      Alert.alert(
-        'Süre Bitti',
-        'Görüşme süresi sona erdi.',
-        [{ text: 'Tamam', onPress: () => navigation.goBack() }]
-      );
+      Alert.alert("Süre Bitti", "Görüşme süresi sona erdi.", [
+        {
+          text: "Tamam",
+          onPress: () => {
+            resetCallState();
+            navigation.goBack();
+          },
+        },
+      ]);
       return undefined;
     }
 
     const timerInterval = setInterval(() => {
-      if (timeLeft > 0 && status === 'connected') {
-        setCallState(prev => ({
+      if (timeLeft > 0 && status === "connected") {
+        setCallState((prev) => ({
           ...prev,
           timeLeft: prev.timeLeft - 1,
         }));
@@ -287,38 +304,47 @@ export default function CallScreen({ navigation }: CallScreenProps) {
     }, 1000);
 
     return () => clearInterval(timerInterval);
-  }, [timeLeft, status, callRoomId, endMatchCall, navigation, setCallState]);
+  }, [
+    timeLeft,
+    status,
+    callRoomId,
+    endMatchCall,
+    navigation,
+    setCallState,
+    resetCallState,
+  ]);
 
   const handleWebViewMessage = (event: WebViewMessageEvent) => {
     try {
       const data = JSON.parse(event.nativeEvent.data);
 
-      if (data.type === 'webrtc-signal') {
+      if (data.type === "webrtc-signal") {
         emitWebRTCSignal(data.callRoomId, data.targetId, data.signal);
-      } else if (data.type === 'audio-connected') {
+      } else if (data.type === "audio-connected") {
         setAudioConnected(true);
-      } else if (data.type === 'webrtc-error') {
-        console.error('WebRTC error:', data.message);
+      } else if (data.type === "webrtc-error") {
+        console.error("WebRTC error:", data.message);
       }
     } catch (err) {
-      console.error('WebView message parse error:', err);
+      console.error("WebView message parse error:", err);
     }
   };
 
   const handleEndCall = () => {
     if (callRoomId) endMatchCall(callRoomId);
+    resetCallState();
     navigation.goBack();
   };
 
   const formatTime = (seconds: number) => {
     const mins = Math.floor(seconds / 60);
     const secs = seconds % 60;
-    return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
+    return `${mins < 10 ? "0" : ""}${mins}:${secs < 10 ? "0" : ""}${secs}`;
   };
 
   if (!partner) {
     return (
-      <ScreenWrapper edges={['top', 'bottom', 'left', 'right']}>
+      <ScreenWrapper edges={["top", "bottom", "left", "right"]}>
         <View style={styles.connectingContainer}>
           <Text style={styles.connectingText}>Bağlantı bekleniyor...</Text>
         </View>
@@ -328,26 +354,31 @@ export default function CallScreen({ navigation }: CallScreenProps) {
 
   const htmlContent = getCallHtml(callRoomId, partnerId, isInitiator);
   const connectionLabel = audioConnected
-    ? 'Canlı ses bağlantısı'
-    : 'Ses hattı kuruluyor...';
+    ? "Canlı ses bağlantısı"
+    : "Ses hattı kuruluyor...";
 
   return (
-    <ScreenWrapper edges={['top', 'bottom', 'left', 'right']} style={styles.container}>
+    <ScreenWrapper
+      edges={["top", "bottom", "left", "right"]}
+      style={styles.container}
+    >
       <View style={styles.glowOrb} />
       <View style={styles.glowOrbSecondary} />
 
       <WebView
         {...({
           ref: webViewRef,
-          source: { html: htmlContent, baseUrl: 'http://localhost' },
+          source: { html: htmlContent, baseUrl: "http://localhost" },
           style: styles.hiddenWebView,
-          originWhitelist: ['*'],
+          originWhitelist: ["*"],
           allowsInlineMediaPlayback: true,
           mediaPlaybackRequiresUserAction: false,
           domStorageEnabled: true,
           javaScriptEnabled: true,
           onPermissionRequest: (event: any) => {
-            event.nativeEvent.request.grant(event.nativeEvent.request.resources);
+            event.nativeEvent.request.grant(
+              event.nativeEvent.request.resources,
+            );
           },
           onMessage: handleWebViewMessage,
         } as any)}
@@ -363,8 +394,11 @@ export default function CallScreen({ navigation }: CallScreenProps) {
 
       <View style={styles.profileSection}>
         <View style={styles.avatarBorder}>
-          <LinearGradient colors={Colors.gradients.primary} style={styles.avatarGradient}>
-            <Text style={styles.avatarEmoji}>{partner.avatar || '✨'}</Text>
+          <LinearGradient
+            colors={Colors.gradients.primary}
+            style={styles.avatarGradient}
+          >
+            <Text style={styles.avatarEmoji}>{partner.avatar || "✨"}</Text>
           </LinearGradient>
           {audioConnected && (
             <View style={styles.liveBadge}>
@@ -384,24 +418,39 @@ export default function CallScreen({ navigation }: CallScreenProps) {
       </View>
 
       <View style={styles.timerSection}>
-        <View style={[styles.connectionPill, audioConnected && styles.connectionPillActive]}>
+        <View
+          style={[
+            styles.connectionPill,
+            audioConnected && styles.connectionPillActive,
+          ]}
+        >
           <Ionicons
-            name={audioConnected ? 'radio' : 'hourglass-outline'}
+            name={audioConnected ? "radio" : "hourglass-outline"}
             size={14}
             color={audioConnected ? Colors.success : Colors.warning}
           />
-          <Text style={[styles.connectionText, audioConnected && styles.connectionTextActive]}>
+          <Text
+            style={[
+              styles.connectionText,
+              audioConnected && styles.connectionTextActive,
+            ]}
+          >
             {connectionLabel}
           </Text>
         </View>
 
-        {status === 'connected' ? (
+        {status === "connected" ? (
           <>
             <Text style={styles.timerLabel}>KALAN SÜRE</Text>
             <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
-            <AudioVisualizer isActive={audioConnected && !partnerMuted} color={Colors.accent} />
+            <AudioVisualizer
+              isActive={audioConnected && !partnerMuted}
+              color={Colors.accent}
+            />
             {partnerMuted && (
-              <Text style={styles.partnerMuteText}>Karşı tarafın mikrofonu kapalı</Text>
+              <Text style={styles.partnerMuteText}>
+                Karşı tarafın mikrofonu kapalı
+              </Text>
             )}
           </>
         ) : (
@@ -425,21 +474,29 @@ export default function CallScreen({ navigation }: CallScreenProps) {
           <TouchableOpacity
             style={[
               styles.actionBtn,
-              friendStatus === 'added' ? styles.friendAddedBtn : styles.friendBtn,
+              friendStatus === "added"
+                ? styles.friendAddedBtn
+                : styles.friendBtn,
             ]}
             onPress={() => callRoomId && sendFriendRequest(callRoomId)}
-            disabled={!audioConnected || friendStatus === 'requested' || friendStatus === 'added'}
+            disabled={
+              !audioConnected ||
+              friendStatus === "requested" ||
+              friendStatus === "added"
+            }
           >
             <Ionicons
-              name={friendStatus === 'added' ? 'checkmark-circle' : 'person-add'}
+              name={
+                friendStatus === "added" ? "checkmark-circle" : "person-add"
+              }
               size={20}
               color="#fff"
             />
             <Text style={styles.actionBtnText}>
-              {friendStatus === 'none' && 'Arkadaş Ekle'}
-              {friendStatus === 'requested' && 'Gönderildi'}
-              {friendStatus === 'received' && 'Kabul Et'}
-              {friendStatus === 'added' && 'Arkadaş'}
+              {friendStatus === "none" && "Arkadaş Ekle"}
+              {friendStatus === "requested" && "Gönderildi"}
+              {friendStatus === "received" && "Kabul Et"}
+              {friendStatus === "added" && "Arkadaş"}
             </Text>
           </TouchableOpacity>
         </View>
@@ -450,14 +507,22 @@ export default function CallScreen({ navigation }: CallScreenProps) {
             onPress={() => callRoomId && toggleMuteState(callRoomId, !isMuted)}
           >
             <Ionicons
-              name={isMuted ? 'mic-off' : 'mic'}
+              name={isMuted ? "mic-off" : "mic"}
               size={24}
               color={isMuted ? Colors.accent : Colors.text}
             />
           </TouchableOpacity>
 
-          <TouchableOpacity style={[styles.mediaBtn, styles.hangUpBtn]} onPress={handleEndCall}>
-            <Ionicons name="call" size={28} color="#fff" style={styles.hangUpIcon} />
+          <TouchableOpacity
+            style={[styles.mediaBtn, styles.hangUpBtn]}
+            onPress={handleEndCall}
+          >
+            <Ionicons
+              name="call"
+              size={28}
+              color="#fff"
+              style={styles.hangUpIcon}
+            />
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -465,7 +530,7 @@ export default function CallScreen({ navigation }: CallScreenProps) {
             onPress={() => setIsSpeakerOn(!isSpeakerOn)}
           >
             <Ionicons
-              name={isSpeakerOn ? 'volume-high' : 'volume-mute'}
+              name={isSpeakerOn ? "volume-high" : "volume-mute"}
               size={24}
               color={!isSpeakerOn ? Colors.accent : Colors.text}
             />
@@ -479,18 +544,18 @@ export default function CallScreen({ navigation }: CallScreenProps) {
 const styles = StyleSheet.create({
   container: {
     paddingHorizontal: Spacing.lg,
-    justifyContent: 'space-between',
+    justifyContent: "space-between",
   },
   hiddenWebView: {
     width: 0,
     height: 0,
-    position: 'absolute',
+    position: "absolute",
     opacity: 0,
   },
   glowOrb: {
-    position: 'absolute',
-    top: '20%',
-    left: '10%',
+    position: "absolute",
+    top: "20%",
+    left: "10%",
     width: 260,
     height: 260,
     borderRadius: 130,
@@ -499,9 +564,9 @@ const styles = StyleSheet.create({
     zIndex: 0,
   },
   glowOrbSecondary: {
-    position: 'absolute',
-    bottom: '18%',
-    right: '-10%',
+    position: "absolute",
+    bottom: "18%",
+    right: "-10%",
     width: 220,
     height: 220,
     borderRadius: 110,
@@ -510,9 +575,9 @@ const styles = StyleSheet.create({
     zIndex: 0,
   },
   header: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
     marginTop: Spacing.sm,
     zIndex: 1,
   },
@@ -521,14 +586,14 @@ const styles = StyleSheet.create({
     height: 44,
     borderRadius: 22,
     backgroundColor: Colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.border,
   },
   callType: {
     ...Typography.bodySecondary,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1,
   },
@@ -536,7 +601,7 @@ const styles = StyleSheet.create({
     width: 44,
   },
   profileSection: {
-    alignItems: 'center',
+    alignItems: "center",
     marginTop: Spacing.md,
     zIndex: 1,
   },
@@ -553,21 +618,21 @@ const styles = StyleSheet.create({
     shadowRadius: 16,
   },
   avatarGradient: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
     borderRadius: 65,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
   },
   avatarEmoji: {
     fontSize: 60,
   },
   liveBadge: {
-    position: 'absolute',
+    position: "absolute",
     bottom: -6,
-    alignSelf: 'center',
-    flexDirection: 'row',
-    alignItems: 'center',
+    alignSelf: "center",
+    flexDirection: "row",
+    alignItems: "center",
     backgroundColor: Colors.surfaceElevated,
     borderRadius: 12,
     paddingHorizontal: 10,
@@ -585,7 +650,7 @@ const styles = StyleSheet.create({
   liveText: {
     color: Colors.success,
     fontSize: 10,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 1,
   },
   nameText: {
@@ -604,24 +669,24 @@ const styles = StyleSheet.create({
   professionText: {
     color: Colors.primary,
     fontSize: 13,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   bioText: {
     ...Typography.bodySecondary,
-    textAlign: 'center',
-    fontStyle: 'italic',
+    textAlign: "center",
+    fontStyle: "italic",
     paddingHorizontal: Spacing.xl,
     lineHeight: 18,
   },
   timerSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
     minHeight: 130,
     zIndex: 1,
   },
   connectionPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     gap: 6,
     backgroundColor: Colors.surface,
     borderRadius: 20,
@@ -632,49 +697,49 @@ const styles = StyleSheet.create({
     marginBottom: Spacing.md,
   },
   connectionPillActive: {
-    borderColor: 'rgba(16, 185, 129, 0.4)',
-    backgroundColor: 'rgba(16, 185, 129, 0.1)',
+    borderColor: "rgba(16, 185, 129, 0.4)",
+    backgroundColor: "rgba(16, 185, 129, 0.1)",
   },
   connectionText: {
     color: Colors.warning,
     fontSize: 12,
-    fontWeight: '600',
+    fontWeight: "600",
   },
   connectionTextActive: {
     color: Colors.success,
   },
   timerLabel: {
     fontSize: 10,
-    fontWeight: '700',
+    fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1.5,
     marginBottom: 4,
   },
   timerText: {
     fontSize: 36,
-    fontWeight: '800',
+    fontWeight: "800",
     color: Colors.text,
-    fontVariant: ['tabular-nums'],
+    fontVariant: ["tabular-nums"],
     marginBottom: Spacing.sm,
   },
   partnerMuteText: {
     fontSize: 11,
     color: Colors.accent,
-    fontWeight: '600',
+    fontWeight: "600",
     marginTop: 4,
   },
   connectingContainer: {
     flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   connectingInner: {
-    alignItems: 'center',
-    justifyContent: 'center',
+    alignItems: "center",
+    justifyContent: "center",
   },
   connectingText: {
     ...Typography.bodySecondary,
-    fontWeight: '600',
+    fontWeight: "600",
     color: Colors.primary,
   },
   controlsSection: {
@@ -682,19 +747,19 @@ const styles = StyleSheet.create({
     paddingBottom: Spacing.sm,
   },
   actionButtonsRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
+    flexDirection: "row",
+    justifyContent: "center",
     gap: Spacing.md,
     marginBottom: Spacing.lg,
   },
   actionBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    alignItems: "center",
     paddingVertical: 12,
     paddingHorizontal: Spacing.md,
     borderRadius: 14,
     gap: 6,
-    shadowColor: '#000',
+    shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.2,
     shadowRadius: 6,
@@ -712,14 +777,14 @@ const styles = StyleSheet.create({
     backgroundColor: Colors.success,
   },
   actionBtnText: {
-    color: '#fff',
+    color: "#fff",
     fontSize: 12,
-    fontWeight: '700',
+    fontWeight: "700",
   },
   mediaControlsRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
+    flexDirection: "row",
+    justifyContent: "center",
+    alignItems: "center",
     gap: Spacing.xl,
   },
   mediaBtn: {
@@ -727,8 +792,8 @@ const styles = StyleSheet.create({
     height: 56,
     borderRadius: 28,
     backgroundColor: Colors.surface,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 1,
     borderColor: Colors.border,
   },
@@ -741,7 +806,7 @@ const styles = StyleSheet.create({
     height: 72,
     borderRadius: 36,
     backgroundColor: Colors.error,
-    borderColor: 'transparent',
+    borderColor: "transparent",
     shadowColor: Colors.error,
     shadowOffset: { width: 0, height: 8 },
     shadowOpacity: 0.35,
@@ -749,6 +814,6 @@ const styles = StyleSheet.create({
     elevation: 6,
   },
   hangUpIcon: {
-    transform: [{ rotate: '135deg' }],
+    transform: [{ rotate: "135deg" }],
   },
 });

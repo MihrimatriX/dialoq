@@ -1,7 +1,13 @@
-import React, { useEffect, useRef } from 'react';
-import { StyleSheet, Text, TouchableOpacity, Animated, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { Colors } from '../theme/colors';
+import React, { useEffect, useRef } from "react";
+import {
+  StyleSheet,
+  Text,
+  TouchableOpacity,
+  Animated,
+  View,
+} from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { Colors } from "../theme/colors";
 
 interface GlowButtonProps {
   onPress: () => void;
@@ -9,19 +15,23 @@ interface GlowButtonProps {
   isMatching: boolean;
 }
 
-export default function GlowButton({ onPress, title, isMatching }: GlowButtonProps) {
+export default function GlowButton({
+  onPress,
+  title,
+  isMatching,
+}: GlowButtonProps) {
   const pulseAnim1 = useRef(new Animated.Value(1)).current;
   const pulseAnim2 = useRef(new Animated.Value(1)).current;
   const scaleAnim = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
     let pulseSequence: Animated.CompositeAnimation | undefined;
-    
+
     if (isMatching) {
       // Loop pulse animation
       pulseAnim1.setValue(1);
       pulseAnim2.setValue(1);
-      
+
       pulseSequence = Animated.parallel([
         Animated.loop(
           Animated.sequence([
@@ -29,8 +39,8 @@ export default function GlowButton({ onPress, title, isMatching }: GlowButtonPro
               toValue: 2,
               duration: 2000,
               useNativeDriver: true,
-            })
-          ])
+            }),
+          ]),
         ),
         Animated.loop(
           Animated.sequence([
@@ -39,8 +49,8 @@ export default function GlowButton({ onPress, title, isMatching }: GlowButtonPro
               toValue: 2,
               duration: 2000,
               useNativeDriver: true,
-            })
-          ])
+            }),
+          ]),
         ),
         Animated.loop(
           Animated.sequence([
@@ -53,11 +63,11 @@ export default function GlowButton({ onPress, title, isMatching }: GlowButtonPro
               toValue: 1,
               duration: 1000,
               useNativeDriver: true,
-            })
-          ])
-        )
+            }),
+          ]),
+        ),
       ]);
-      
+
       pulseSequence.start();
     } else {
       pulseAnim1.setValue(1);
@@ -73,44 +83,48 @@ export default function GlowButton({ onPress, title, isMatching }: GlowButtonPro
   // Opacities for matching rings
   const opacity1 = pulseAnim1.interpolate({
     inputRange: [1, 2],
-    outputRange: [0.6, 0]
+    outputRange: [0.6, 0],
   });
 
   const opacity2 = pulseAnim2.interpolate({
     inputRange: [1, 2],
-    outputRange: [0.6, 0]
+    outputRange: [0.6, 0],
   });
 
   return (
     <View style={styles.container}>
       {isMatching && (
         <>
-          <Animated.View 
+          <Animated.View
             style={[
-              styles.pulseRing, 
-              { transform: [{ scale: pulseAnim1 }], opacity: opacity1 }
-            ]} 
+              styles.pulseRing,
+              { transform: [{ scale: pulseAnim1 }], opacity: opacity1 },
+            ]}
           />
-          <Animated.View 
+          <Animated.View
             style={[
-              styles.pulseRing, 
-              { transform: [{ scale: pulseAnim2 }], opacity: opacity2 }
-            ]} 
+              styles.pulseRing,
+              { transform: [{ scale: pulseAnim2 }], opacity: opacity2 },
+            ]}
           />
         </>
       )}
-      
+
       <Animated.View style={{ transform: [{ scale: scaleAnim }] }}>
-        <TouchableOpacity 
-          style={styles.touchable} 
-          onPress={onPress} 
+        <TouchableOpacity
+          style={styles.touchable}
+          onPress={onPress}
           activeOpacity={0.8}
         >
           <LinearGradient
-            colors={isMatching ? [Colors.accent, Colors.primary] : Colors.gradients.primary}
+            colors={
+              isMatching
+                ? [Colors.accent, Colors.primary]
+                : Colors.gradients.primary
+            }
             style={styles.gradient}
-            start={{x: 0, y: 0}}
-            end={{x: 1, y: 1}}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
           >
             <Text style={styles.title}>{title}</Text>
           </LinearGradient>
@@ -122,8 +136,8 @@ export default function GlowButton({ onPress, title, isMatching }: GlowButtonPro
 
 const styles = StyleSheet.create({
   container: {
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     width: 240,
     height: 240,
   },
@@ -138,29 +152,29 @@ const styles = StyleSheet.create({
     elevation: 10,
   },
   gradient: {
-    width: '100%',
-    height: '100%',
+    width: "100%",
+    height: "100%",
     borderRadius: 80,
-    justifyContent: 'center',
-    alignItems: 'center',
+    justifyContent: "center",
+    alignItems: "center",
     borderWidth: 2,
-    borderColor: 'rgba(255,255,255,0.15)',
+    borderColor: "rgba(255,255,255,0.15)",
   },
   title: {
-    color: '#FFF',
+    color: "#FFF",
     fontSize: 22,
-    fontWeight: '800',
+    fontWeight: "800",
     letterSpacing: 1,
-    textAlign: 'center',
-    textTransform: 'uppercase',
+    textAlign: "center",
+    textTransform: "uppercase",
   },
   pulseRing: {
-    position: 'absolute',
+    position: "absolute",
     width: 160,
     height: 160,
     borderRadius: 80,
     backgroundColor: Colors.primary,
     borderWidth: 1.5,
     borderColor: Colors.accent,
-  }
+  },
 });

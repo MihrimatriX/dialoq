@@ -1,8 +1,8 @@
-import React from 'react';
-import { StyleSheet, View, StyleProp, ViewStyle } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
-import { SafeAreaView, Edge } from 'react-native-safe-area-context';
-import { Colors } from '../theme/colors';
+import React from "react";
+import { StyleSheet, View, StyleProp, ViewStyle } from "react-native";
+import { LinearGradient } from "expo-linear-gradient";
+import { SafeAreaView, Edge } from "react-native-safe-area-context";
+import { Colors } from "../theme/colors";
 
 interface ScreenWrapperProps {
   children?: React.ReactNode;
@@ -17,7 +17,7 @@ export default function ScreenWrapper({
   children,
   style,
   contentStyle,
-  edges = ['top', 'left', 'right'],
+  edges = ["top", "left", "right"],
   withGradient = true,
   gradientColors = Colors.gradients.dark,
 }: ScreenWrapperProps) {
@@ -30,7 +30,10 @@ export default function ScreenWrapper({
   if (withGradient) {
     return (
       <View style={styles.root}>
-        <LinearGradient colors={gradientColors as [string, string, ...string[]]} style={StyleSheet.absoluteFill} />
+        <LinearGradient
+          colors={gradientColors as [string, string, ...string[]]}
+          style={StyleSheet.absoluteFill}
+        />
         {content}
       </View>
     );
