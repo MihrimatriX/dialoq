@@ -9,9 +9,9 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { WebView, WebViewMessageEvent } from "react-native-webview";
-import { Audio } from "expo-av";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, Spacing, Typography } from "../theme/colors";
+import { setupVoiceAudioSession } from "../utils/callAudioSession";
 import { useApp } from "../context/AppContext";
 import ScreenWrapper from "../components/ScreenWrapper";
 import AudioVisualizer from "../components/AudioVisualizer";
@@ -121,24 +121,9 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
   }, [currentRoom?.activeSpeakers, mySocketId]);
 
   useEffect(() => {
-    async function setupAudio() {
-      try {
-        const { status } = await Audio.requestPermissionsAsync();
-        if (status !== "granted") {
-          Alert.alert("Mikrofon İzni", "Konuşmak için mikrofon izni gerekli.");
-          return;
-        }
-        await Audio.setAudioModeAsync({
-          allowsRecordingIOS: true,
-          playsInSilentModeIOS: true,
-          playThroughEarpieceAndroid: false,
-          shouldDuckAndroid: true,
-        });
-      } catch (err) {
-        console.error("Room audio setup error:", err);
-      }
-    }
-    setupAudio();
+    setupVoiceAudioSession({ routeThroughEarpiece: false }).catch((err) =>
+      console.error('Room audio setup error:', err)
+    );
   }, []);
 
   useEffect(() => {

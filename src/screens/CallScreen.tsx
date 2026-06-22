@@ -3,8 +3,8 @@ import { StyleSheet, Text, View, TouchableOpacity, Alert } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { WebView, WebViewMessageEvent } from "react-native-webview";
-import { Audio } from "expo-av";
 import { Colors, Spacing, Typography } from "../theme/colors";
+import { setupVoiceAudioSession } from "../utils/callAudioSession";
 import { useApp } from "../context/AppContext";
 import AudioVisualizer from "../components/AudioVisualizer";
 import ScreenWrapper from "../components/ScreenWrapper";
@@ -231,30 +231,9 @@ export default function CallScreen({ navigation }: CallScreenProps) {
   }, [callRoomId, subscribeWebRTCSignals, forwardSignalToWebView]);
 
   useEffect(() => {
-    async function setupAudio() {
-      try {
-        const { status: audioStatus } = await Audio.requestPermissionsAsync();
-        if (audioStatus !== "granted") {
-          Alert.alert(
-            "Mikrofon İzni Gerekli",
-            "Görüşme yapabilmeniz için uygulamanın cihaz mikrofonuna erişimi olmalıdır.",
-            [{ text: "Tamam" }],
-          );
-          return;
-        }
-
-        await Audio.setAudioModeAsync({
-          allowsRecordingIOS: true,
-          playsInSilentModeIOS: true,
-          playThroughEarpieceAndroid: !isSpeakerOn,
-          shouldDuckAndroid: true,
-          staysActiveInBackground: false,
-        });
-      } catch (err) {
-        console.error("Audio setup error:", err);
-      }
-    }
-    setupAudio();
+    setupVoiceAudioSession({ routeThroughEarpiece: !isSpeakerOn }).catch((err) =>
+      console.error("Audio setup error:", err)
+    );
   }, [isSpeakerOn]);
 
   useEffect(() => {
