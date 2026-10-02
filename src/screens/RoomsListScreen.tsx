@@ -8,7 +8,6 @@ import {
   Modal,
   TextInput,
   RefreshControl,
-  Alert,
   ActivityIndicator,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
@@ -23,6 +22,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Colors, Spacing, Typography } from "../theme/colors";
 import { useApp, Topic } from "../context/AppContext";
 import ScreenWrapper from "../components/ScreenWrapper";
+import { showAlert } from "../utils/alert";
 import { RootStackParamList, TabParamList } from "../navigation/AppNavigator";
 import { VoiceRoom } from "../types";
 
@@ -78,7 +78,7 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
 
   const handleCreateRoom = async () => {
     if (!socketConnected) {
-      Alert.alert(
+      showAlert(
         "Bağlantı Yok",
         "Sunucuya bağlanılamadı. Backend çalışıyor mu?",
       );
@@ -92,7 +92,7 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
       setRoomTitle("");
       navigation.navigate("RoomScreen");
     } catch (err: any) {
-      Alert.alert("Oda Açılamadı", err?.message || "Bilinmeyen hata");
+      showAlert("Oda Açılamadı", err?.message || "Bilinmeyen hata");
     } finally {
       setJoiningRoomId(null);
     }
@@ -100,7 +100,7 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
 
   const handleJoinRoom = async (roomId: string) => {
     if (!socketConnected) {
-      Alert.alert(
+      showAlert(
         "Bağlantı Yok",
         "Sunucuya bağlanılamadı. Backend çalışıyor mu?",
       );
@@ -111,7 +111,7 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
       await joinVoiceRoom(roomId);
       navigation.navigate("RoomScreen");
     } catch (err: any) {
-      Alert.alert("Odaya Katılınamadı", err?.message || "Bilinmeyen hata");
+      showAlert("Odaya Katılınamadı", err?.message || "Bilinmeyen hata");
     } finally {
       setJoiningRoomId(null);
     }

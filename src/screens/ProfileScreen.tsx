@@ -6,14 +6,13 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  FlatList,
-  Alert,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, Spacing, Typography } from "../theme/colors";
 import { useApp } from "../context/AppContext";
 import ScreenWrapper from "../components/ScreenWrapper";
+import { showAlert } from "../utils/alert";
 import { Friend } from "../types";
 
 interface ProfessionOption {
@@ -32,7 +31,7 @@ const PROFESSIONS: ProfessionOption[] = [
 ];
 
 export default function ProfileScreen() {
-  const { user, updateProfile, friends } = useApp();
+  const { user, updateProfile, friends, removeFriend } = useApp();
 
   const [name, setName] = useState<string>(user.name);
   const [selectedProf, setSelectedProf] = useState<string>(user.profession);
@@ -42,7 +41,7 @@ export default function ProfileScreen() {
 
   const handleSave = () => {
     if (!name.trim()) {
-      Alert.alert("Hata", "Lütfen adınızı girin.");
+      showAlert("Hata", "Lütfen adınızı girin.");
       return;
     }
     updateProfile({
@@ -52,7 +51,22 @@ export default function ProfileScreen() {
       avatar: avatar,
     });
     setIsEditing(false);
-    Alert.alert("Başarılı", "Profiliniz güncellendi.");
+    showAlert("Başarılı", "Profiliniz güncellendi.");
+  };
+
+  const startEditing = () => {
+    setName(user.name);
+    setSelectedProf(user.profession);
+    setBio(user.bio);
+    setAvatar(user.avatar);
+    setIsEditing(true);
+  };
+
+  const confirmRemoveFriend = (friend: Friend) => {
+    showAlert("Bağlantıyı Kaldır", `${friend.name} bağlantılarından kaldırılsın mı?`, [
+      { text: "Vazgeç", style: "cancel" },
+      { text: "Kaldır", style: "destructive", onPress: () => removeFriend(friend) },
+    ]);
   };
 
   const handleProfessionChange = (prof: ProfessionOption) => {
@@ -60,14 +74,14 @@ export default function ProfileScreen() {
     setAvatar(prof.emoji); // Suggest default emoji
   };
 
-  const renderFriendItem = ({
-    item,
-    index,
-  }: {
-    item: Friend;
-    index: number;
-  }) => (
-    <View style={styles.friendCard} key={`${item.name}-${index}`}>
+  const renderFriendItem = (item: Friend, index: number) => (
+    <TouchableOpacity
+      style={styles.friendCard}
+      key={item.id ?? `${item.name}-${index}`}
+      activeOpacity={0.8}
+      onLongPress={() => confirmRemoveFriend(item)}
+      delayLongPress={350}
+    >
       <View style={styles.friendAvatar}>
         <Text style={styles.friendEmoji}>{item.avatar}</Text>
       </View>
@@ -78,15 +92,12 @@ export default function ProfileScreen() {
       <TouchableOpacity
         style={styles.chatBtn}
         onPress={() =>
-          Alert.alert(
-            "Mesaj Gönder",
-            `${item.name} ile sohbet yakında aktif olacak!`,
-          )
+          showAlert("Mesaj Gönder", `${item.name} ile sohbet yakında aktif olacak!`)
         }
       >
         <Ionicons name="chatbubble-outline" size={18} color={Colors.primary} />
       </TouchableOpacity>
-    </View>
+    </TouchableOpacity>
   );
 
   return (
@@ -112,12 +123,9 @@ export default function ProfileScreen() {
               <View style={styles.badge}>
                 <Text style={styles.badgeText}>{user.profession}</Text>
               </View>
-              <Text style={styles.bioText}>"{user.bio}"</Text>
+              {!!user.bio && <Text style={styles.bioText}>"{user.bio}"</Text>}
 
-              <TouchableOpacity
-                style={styles.editToggleBtn}
-                onPress={() => setIsEditing(true)}
-              >
+              <TouchableOpacity style={styles.editToggleBtn} onPress={startEditing}>
                 <Ionicons name="create-outline" size={16} color="#fff" />
                 <Text style={styles.editToggleBtnText}>Profili Düzenle</Text>
               </TouchableOpacity>
@@ -235,13 +243,10 @@ export default function ProfileScreen() {
             BAĞLANTILARIM ({friends.length})
           </Text>
           {friends.length > 0 ? (
-            <FlatList
-              data={friends}
-              renderItem={renderFriendItem}
-              keyExtractor={(item, index) => `${item.name}-${index}`}
-              scrollEnabled={false} // Nested inside ScrollView
-              contentContainerStyle={styles.friendsList}
-            />
+            <View style={styles.friendsList}>
+              {friends.map(renderFriendItem)}
+              <Text style={styles.friendHint}>Kaldırmak için bağlantıya basılı tut</Text>
+            </View>
           ) : (
             <View style={styles.emptyFriendsCard}>
               <Ionicons
@@ -268,6 +273,12 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: Spacing.xl,
+  },
+  friendHint: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    textAlign: "center",
+    marginTop: Spacing.xs,
   },
   header: {
     marginTop: Spacing.sm,

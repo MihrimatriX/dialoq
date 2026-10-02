@@ -40,3 +40,8 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+
+# E2E
+e2e/.web-build/
+test-results/
+playwright-report/

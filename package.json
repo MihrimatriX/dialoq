@@ -14,9 +14,11 @@
     "expo-linear-gradient": "~56.0.4",
     "expo-status-bar": "~56.0.4",
     "react": "19.2.3",
+    "react-dom": "19.2.3",
     "react-native": "0.85.3",
     "react-native-safe-area-context": "~5.7.0",
     "react-native-screens": "4.25.2",
+    "react-native-web": "~0.21.0",
     "react-native-webview": "13.16.1",
     "socket.io-client": "^4.8.3"
   },
@@ -27,10 +29,16 @@
     "ios": "expo start --ios",
     "web": "expo start --web",
     "backend": "npm run dev --prefix backend",
-    "backend:start": "npm run start --prefix backend"
+    "backend:start": "npm run start --prefix backend",
+    "typecheck": "tsc --noEmit && npm run typecheck --prefix backend",
+    "test": "npm run typecheck && npm run test:backend",
+    "test:backend": "npm test --prefix backend",
+    "test:e2e": "playwright test",
+    "screenshots": "playwright test"
   },
   "private": true,
   "devDependencies": {
+    "@playwright/test": "^1.56.1",
     "@types/react": "^19.2.15",
     "typescript": "~6.0.3"
   }

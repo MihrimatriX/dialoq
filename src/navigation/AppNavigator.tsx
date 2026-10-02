@@ -1,5 +1,5 @@
 import React from "react";
-import { Platform, ActivityIndicator, View, StyleSheet } from "react-native";
+import { ActivityIndicator, View, StyleSheet } from "react-native";
 import { NavigationContainer } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
@@ -34,8 +34,9 @@ const Tab = createBottomTabNavigator<TabParamList>();
 
 function MainTabs() {
   const insets = useSafeAreaInsets();
-  const tabBarHeight =
-    56 + Math.max(insets.bottom, Platform.OS === "android" ? 8 : 0);
+  // Icon + label need ~52px; the bottom inset (home indicator) comes on top.
+  const bottomPadding = Math.max(insets.bottom, 8);
+  const tabBarHeight = 60 + bottomPadding;
 
   return (
     <Tab.Navigator
@@ -49,10 +50,7 @@ function MainTabs() {
           borderTopWidth: 1,
           borderTopColor: Colors.border,
           height: tabBarHeight,
-          paddingBottom: Math.max(
-            insets.bottom,
-            Platform.OS === "ios" ? 20 : 8,
-          ),
+          paddingBottom: bottomPadding,
           paddingTop: 8,
         },
         tabBarLabelStyle: {

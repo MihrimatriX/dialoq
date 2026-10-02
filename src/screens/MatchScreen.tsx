@@ -6,12 +6,11 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
-  Dimensions,
 } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, Spacing, Typography } from "../theme/colors";
-import { useApp } from "../context/AppContext";
+import { ANY_PROFESSION, MatchRejectionReason, useApp } from "../context/AppContext";
 import GlowButton from "../components/GlowButton";
 import ScreenWrapper from "../components/ScreenWrapper";
 import { CompositeNavigationProp } from "@react-navigation/native";
@@ -35,7 +34,7 @@ interface FilterOption {
 }
 
 const FILTERS: FilterOption[] = [
-  { id: "all", name: "Herhangi Biri", emoji: "👥" },
+  { id: "all", name: ANY_PROFESSION, emoji: "👥" },
   { id: "dev", name: "Software Developer", emoji: "💻" },
   { id: "design", name: "UI/UX Designer", emoji: "🎨" },
   { id: "doc", name: "Doctor", emoji: "🩺" },
@@ -48,6 +47,7 @@ const FILTERS: FilterOption[] = [
 export default function MatchScreen({ navigation }: MatchScreenProps) {
   const {
     user,
+    socketConnected,
     joinMatchQueue,
     leaveMatchQueue,
     matchData,
@@ -69,6 +69,7 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
 
   // Match Proposal Approval State
   const [proposalTimeLeft, setProposalTimeLeft] = useState<number>(10);
+  const [proposalDuration, setProposalDuration] = useState<number>(10);
   const [isApproved, setIsApproved] = useState<boolean>(false);
 
   // Monitor real matchApproved event
@@ -90,7 +91,9 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
   useEffect(() => {
     let timer: ReturnType<typeof setInterval> | undefined;
     if (proposalData) {
-      setProposalTimeLeft(10);
+      const seconds = Math.max(1, Math.round((proposalData.expiresInMs ?? 10_000) / 1000));
+      setProposalDuration(seconds);
+      setProposalTimeLeft(seconds);
       setIsApproved(false);
       setIsMatching(false);
 
@@ -102,7 +105,7 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
     return () => {
       if (timer) clearInterval(timer);
     };
-  }, [proposalData]);
+  }, [proposalData?.proposedMatchId]);
 
   // Handle match rejection (timeout, partner reject, disconnect)
   useEffect(() => {
@@ -110,10 +113,12 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
 
     setIsMatching(false);
     setIsApproved(false);
-    const messages: Record<string, string> = {
+    const messages: Record<MatchRejectionReason, string> = {
       timeout: "Eşleşme süresi doldu. Tekrar deneyebilirsin.",
       rejected: "Eşleşme reddedildi.",
       partnerDisconnected: "Karşı taraf ayrıldı.",
+      connectionLost: "Sunucu bağlantısı koptu. Tekrar dene.",
+      invalidProfile: "Profil bilgilerin eksik görünüyor. Profilini kontrol et.",
     };
     setStatusText(messages[matchRejection] || "Eşleşme iptal edildi.");
     clearMatchRejection();
@@ -126,10 +131,12 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
       setStatusText("Eşleşmek için butona dokunun");
     } else {
       setIsMatching(true);
-      const filterName =
-        selectedFilter.id === "all" ? "Herhangi Biri" : selectedFilter.name;
-      joinMatchQueue(filterName);
-      setStatusText(`${selectedFilter.name} aranıyor...`);
+      joinMatchQueue(selectedFilter.name);
+      setStatusText(
+        socketConnected
+          ? `${selectedFilter.name} aranıyor...`
+          : "Sunucuya bağlanılıyor, bağlanınca aramaya başlanacak...",
+      );
     }
   };
 
@@ -161,9 +168,11 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
             <Text style={styles.userPillEmoji}>{user.avatar}</Text>
             <Text style={styles.userPillName}>{user.name}</Text>
           </View>
-          <View style={styles.onlinePill}>
-            <View style={styles.onlineDot} />
-            <Text style={styles.onlineText}>Çevrimiçi</Text>
+          <View style={[styles.onlinePill, !socketConnected && styles.offlinePill]}>
+            <View style={[styles.onlineDot, !socketConnected && styles.offlineDot]} />
+            <Text style={[styles.onlineText, !socketConnected && styles.offlineText]}>
+              {socketConnected ? "Çevrimiçi" : "Bağlanıyor..."}
+            </Text>
           </View>
         </View>
         <Text style={[Typography.h2, styles.headerTitle]}>Anında Eşleş</Text>
@@ -249,7 +258,7 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
                 <View
                   style={[
                     styles.progressBar,
-                    { width: `${(proposalTimeLeft / 10) * 100}%` },
+                    { width: `${(proposalTimeLeft / proposalDuration) * 100}%` },
                   ]}
                 />
               </View>
@@ -275,9 +284,15 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
                     {proposalData.partner.profession}
                   </Text>
                 </View>
-                <Text style={styles.partnerBio}>
-                  "{proposalData.partner.bio}"
-                </Text>
+                {!!proposalData.partner.bio && (
+                  <Text style={styles.partnerBio}>"{proposalData.partner.bio}"</Text>
+                )}
+                {proposalData.partnerApproved && !isApproved && (
+                  <View style={styles.partnerApprovedPill}>
+                    <Ionicons name="checkmark-circle" size={14} color={Colors.success} />
+                    <Text style={styles.partnerApprovedText}>Karşı taraf kabul etti!</Text>
+                  </View>
+                )}
               </View>
 
               {/* Actions */}
@@ -309,12 +324,7 @@ export default function MatchScreen({ navigation }: MatchScreenProps) {
                   </>
                 ) : (
                   <View style={styles.waitingContainer}>
-                    <Ionicons
-                      name="time-outline"
-                      size={24}
-                      color={Colors.primary}
-                      style={styles.waitingIcon}
-                    />
+                    <Ionicons name="time-outline" size={24} color={Colors.primary} />
                     <Text style={styles.waitingText}>
                       Karşı tarafın onaylaması bekleniyor...
                     </Text>
@@ -411,6 +421,31 @@ const styles = StyleSheet.create({
   onlineText: {
     color: Colors.success,
     fontSize: 11,
+    fontWeight: "700",
+  },
+  offlinePill: {
+    backgroundColor: "rgba(245, 158, 11, 0.12)",
+    borderColor: "rgba(245, 158, 11, 0.3)",
+  },
+  offlineDot: {
+    backgroundColor: Colors.warning,
+  },
+  offlineText: {
+    color: Colors.warning,
+  },
+  partnerApprovedPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+    marginTop: Spacing.md,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 12,
+    backgroundColor: "rgba(16, 185, 129, 0.12)",
+  },
+  partnerApprovedText: {
+    color: Colors.success,
+    fontSize: 12,
     fontWeight: "700",
   },
   headerTitle: {
@@ -649,9 +684,6 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     paddingVertical: 12,
     gap: Spacing.sm,
-  },
-  waitingIcon: {
-    // Styling if needed
   },
   waitingText: {
     color: Colors.textSecondary,

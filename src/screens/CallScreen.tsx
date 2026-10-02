@@ -1,189 +1,41 @@
-import React, { useState, useEffect, useRef, useCallback } from "react";
-import { StyleSheet, Text, View, TouchableOpacity, Alert } from "react-native";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { StyleSheet, Text, View, TouchableOpacity } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { Ionicons } from "@expo/vector-icons";
-import { WebView, WebViewMessageEvent } from "react-native-webview";
 import { Colors, Spacing, Typography } from "../theme/colors";
 import { setupVoiceAudioSession } from "../utils/callAudioSession";
+import { getCallWebRtcHtml } from "../utils/callWebRtcHtml";
+import { showAlert } from "../utils/alert";
 import { useApp } from "../context/AppContext";
 import AudioVisualizer from "../components/AudioVisualizer";
+import AudioBridge from "../components/AudioBridge";
+import { AudioBridgeHandle, toScriptLiteral } from "../components/AudioBridge.types";
 import ScreenWrapper from "../components/ScreenWrapper";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../navigation/AppNavigator";
+import { CallEndReason } from "../types";
 
 type CallScreenProps = NativeStackScreenProps<RootStackParamList, "CallScreen">;
 
-const getCallHtml = (
-  roomId: string | null,
-  partnerId: string | undefined,
-  isInitiator: boolean | undefined,
-): string => `
-<!DOCTYPE html>
-<html>
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Vadiden Connection</title>
-  <style>
-    body { background: #090A10; color: #fff; font-family: sans-serif; text-align: center; padding: 20px; margin: 0; }
-    #status { font-weight: bold; color: #8B5CF6; font-size: 13px; }
-  </style>
-</head>
-<body>
-  <div id="status">Başlatılıyor...</div>
-  <audio id="remoteAudio" autoplay playsinline></audio>
+/** Give up if the audio link is not up by then (blocked NAT, no TURN, ...). */
+const CONNECT_TIMEOUT_MS = 25_000;
 
-  <script>
-    const roomId = "${roomId}";
-    const partnerId = "${partnerId}";
-    const isInitiator = ${isInitiator};
+const END_MESSAGES: Record<Exclude<CallEndReason, "self">, [string, string]> = {
+  partnerLeft: ["Görüşme Sonlandı", "Karşı taraf görüşmeden ayrıldı."],
+  timeout: ["Süre Bitti", "Görüşme süresi sona erdi."],
+  connectionLost: ["Bağlantı Koptu", "Sunucuyla bağlantı kesildi, görüşme sonlandırıldı."],
+  failed: [
+    "Ses Bağlantısı Kurulamadı",
+    "Ağınız doğrudan ses bağlantısına izin vermiyor olabilir. Farklı bir ağda tekrar deneyin.",
+  ],
+};
 
-    const statusEl = document.getElementById('status');
-    const rtcConfig = {
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' },
-        { urls: 'stun:stun1.l.google.com:19302' }
-      ]
-    };
-
-    let localStream;
-    let pc;
-    let isMuted = false;
-    let hasStartedNegotiation = false;
-    let pendingCandidates = [];
-
-    async function flushCandidates() {
-      const queued = pendingCandidates.splice(0);
-      for (const candidate of queued) {
-        try {
-          await pc.addIceCandidate(new RTCIceCandidate(candidate));
-        } catch (err) {
-          console.warn('Queued ICE candidate skipped:', err.message);
-        }
-      }
-    }
-
-    async function addCandidateSafe(candidate) {
-      if (!candidate) return;
-      if (!pc.remoteDescription) {
-        pendingCandidates.push(candidate);
-        return;
-      }
-      await pc.addIceCandidate(new RTCIceCandidate(candidate));
-    }
-
-    async function setRemoteDescriptionSafe(description) {
-      await pc.setRemoteDescription(new RTCSessionDescription(description));
-      await flushCandidates();
-    }
-
-    function post(type, payload = {}) {
-      window.ReactNativeWebView.postMessage(JSON.stringify({ type, ...payload }));
-    }
-
-    function setStatus(text) {
-      statusEl.innerText = text;
-    }
-
-    window.setMuted = (muted) => {
-      isMuted = muted;
-      if (localStream) {
-        localStream.getAudioTracks().forEach(track => { track.enabled = !muted; });
-      }
-    };
-
-    window.handleRemoteSignal = async ({ signal }) => {
-      try {
-        if (signal.type === 'ready') {
-          if (isInitiator && !hasStartedNegotiation) {
-            hasStartedNegotiation = true;
-            setStatus('Bağlantı başlatılıyor...');
-            const offer = await pc.createOffer();
-            await pc.setLocalDescription(offer);
-            post('webrtc-signal', {
-              callRoomId: roomId,
-              targetId: partnerId,
-              signal: { type: 'offer', sdp: offer }
-            });
-          } else if (!isInitiator) {
-            post('webrtc-signal', {
-              callRoomId: roomId,
-              targetId: partnerId,
-              signal: { type: 'ready' }
-            });
-          }
-        } else if (signal.type === 'offer') {
-          await setRemoteDescriptionSafe(signal.sdp);
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          post('webrtc-signal', {
-            callRoomId: roomId,
-            targetId: partnerId,
-            signal: { type: 'answer', sdp: answer }
-          });
-        } else if (signal.type === 'answer') {
-          await setRemoteDescriptionSafe(signal.sdp);
-        } else if (signal.type === 'candidate') {
-          await addCandidateSafe(signal.candidate);
-        }
-      } catch (err) {
-        console.error('Signal handling error:', err);
-        post('webrtc-error', { message: err.message });
-      }
-    };
-
-    async function init() {
-      try {
-        setStatus('Mikrofon açılıyor...');
-        localStream = await navigator.mediaDevices.getUserMedia({ audio: true, video: false });
-
-        pc = new RTCPeerConnection(rtcConfig);
-        localStream.getTracks().forEach(track => pc.addTrack(track, localStream));
-
-        pc.onicecandidate = (e) => {
-          if (e.candidate) {
-            post('webrtc-signal', {
-              callRoomId: roomId,
-              targetId: partnerId,
-              signal: { type: 'candidate', candidate: e.candidate }
-            });
-          }
-        };
-
-        pc.ontrack = (e) => {
-          setStatus('Ses bağlantısı kuruldu');
-          const remoteAudio = document.getElementById('remoteAudio');
-          remoteAudio.srcObject = e.streams[0];
-          remoteAudio.play().catch(err => console.error('Audio play failed:', err));
-          post('audio-connected');
-        };
-
-        pc.onconnectionstatechange = () => {
-          if (pc.connectionState === 'connected') {
-            post('audio-connected');
-          } else if (pc.connectionState === 'failed') {
-            post('webrtc-error', { message: 'Bağlantı başarısız oldu' });
-          }
-        };
-
-        setStatus('Sinyal bekleniyor...');
-        post('webrtc-ready');
-        post('webrtc-signal', {
-          callRoomId: roomId,
-          targetId: partnerId,
-          signal: { type: 'ready' }
-        });
-      } catch (err) {
-        setStatus('Hata: ' + err.message);
-        post('webrtc-error', { message: err.message });
-      }
-    }
-
-    init();
-  </script>
-</body>
-</html>
-`;
+const formatTime = (seconds: number) => {
+  const safe = Math.max(0, seconds);
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${mins < 10 ? "0" : ""}${mins}:${secs < 10 ? "0" : ""}${secs}`;
+};
 
 export default function CallScreen({ navigation }: CallScreenProps) {
   const {
@@ -206,6 +58,7 @@ export default function CallScreen({ navigation }: CallScreenProps) {
     isMuted,
     partnerMuted,
     status,
+    endReason,
     friendStatus,
     partnerId,
     isInitiator,
@@ -213,158 +66,155 @@ export default function CallScreen({ navigation }: CallScreenProps) {
   } = callState;
 
   const [isSpeakerOn, setIsSpeakerOn] = useState<boolean>(true);
-  const webViewRef = useRef<WebView>(null);
+  const [micError, setMicError] = useState<string | null>(null);
+  const bridgeRef = useRef<AudioBridgeHandle>(null);
+  const endAlertShownRef = useRef(false);
 
-  const forwardSignalToWebView = useCallback((payload: any) => {
-    const script = `
-      if (window.handleRemoteSignal) {
-        window.handleRemoteSignal(${JSON.stringify(payload)});
-      }
-      true;
-    `;
-    webViewRef.current?.injectJavaScript(script);
-  }, []);
+  // Latest call identity for the unmount cleanup below.
+  const liveCallRef = useRef<{ id: string | null; active: boolean }>({ id: null, active: false });
+  liveCallRef.current = { id: callRoomId, active: Boolean(callRoomId) && status !== "ended" };
+
+  const html = useMemo(
+    () =>
+      callRoomId && partnerId
+        ? getCallWebRtcHtml({ callRoomId, partnerId, isInitiator: Boolean(isInitiator) })
+        : null,
+    [callRoomId, partnerId, isInitiator],
+  );
+
+  // Leaving the screen any other way than the hang-up button (Android back,
+  // gestures, app navigation) must still end the call for the partner.
+  useEffect(
+    () => () => {
+      const { id, active } = liveCallRef.current;
+      if (id && active) endMatchCall(id);
+      resetCallState();
+    },
+    [endMatchCall, resetCallState],
+  );
 
   useEffect(() => {
     if (!callRoomId) return undefined;
-    return subscribeWebRTCSignals(forwardSignalToWebView);
-  }, [callRoomId, subscribeWebRTCSignals, forwardSignalToWebView]);
+    return subscribeWebRTCSignals((payload) => {
+      bridgeRef.current?.inject(`window.handleRemoteSignal(${toScriptLiteral(payload)})`);
+    });
+  }, [callRoomId, subscribeWebRTCSignals]);
 
   useEffect(() => {
     setupVoiceAudioSession({ routeThroughEarpiece: !isSpeakerOn }).catch((err) =>
-      console.error("Audio setup error:", err)
+      console.warn("Audio setup error:", err),
     );
   }, [isSpeakerOn]);
 
   useEffect(() => {
-    const script = `if (window.setMuted) { window.setMuted(${isMuted}); } true;`;
-    webViewRef.current?.injectJavaScript(script);
+    bridgeRef.current?.inject(`window.setMuted(${isMuted ? "true" : "false"})`);
   }, [isMuted]);
 
+  // Countdown runs only while audio is live.
   useEffect(() => {
-    if (status === "ended") {
-      Alert.alert(
-        "Görüşme Sonlandı",
-        "Görüşme bitti ya da karşı taraf ayrıldı.",
-        [
-          {
-            text: "Tamam",
-            onPress: () => {
-              resetCallState();
-              navigation.goBack();
-            },
-          },
-        ],
+    if (status !== "connected") return undefined;
+    const interval = setInterval(() => {
+      setCallState((prev) =>
+        prev.status === "connected" && prev.timeLeft > 0
+          ? { ...prev, timeLeft: prev.timeLeft - 1 }
+          : prev,
       );
-      return undefined;
-    }
-
-    if (timeLeft <= 0 && status === "connected") {
-      if (callRoomId) endMatchCall(callRoomId);
-      Alert.alert("Süre Bitti", "Görüşme süresi sona erdi.", [
-        {
-          text: "Tamam",
-          onPress: () => {
-            resetCallState();
-            navigation.goBack();
-          },
-        },
-      ]);
-      return undefined;
-    }
-
-    const timerInterval = setInterval(() => {
-      if (timeLeft > 0 && status === "connected") {
-        setCallState((prev) => ({
-          ...prev,
-          timeLeft: prev.timeLeft - 1,
-        }));
-      }
     }, 1000);
+    return () => clearInterval(interval);
+  }, [status, setCallState]);
 
-    return () => clearInterval(timerInterval);
-  }, [
-    timeLeft,
-    status,
-    callRoomId,
-    endMatchCall,
-    navigation,
-    setCallState,
-    resetCallState,
-  ]);
-
-  const handleWebViewMessage = (event: WebViewMessageEvent) => {
-    try {
-      const data = JSON.parse(event.nativeEvent.data);
-
-      if (data.type === "webrtc-signal") {
-        emitWebRTCSignal(data.callRoomId, data.targetId, data.signal);
-      } else if (data.type === "audio-connected") {
-        setAudioConnected(true);
-      } else if (data.type === "webrtc-error") {
-        console.error("WebRTC error:", data.message);
-      }
-    } catch (err) {
-      console.error("WebView message parse error:", err);
+  useEffect(() => {
+    if (status === "connected" && timeLeft <= 0 && callRoomId) {
+      endMatchCall(callRoomId, "timeout");
     }
-  };
+  }, [status, timeLeft, callRoomId, endMatchCall]);
+
+  useEffect(() => {
+    if (status !== "connecting" || audioConnected || !callRoomId) return undefined;
+    const timer = setTimeout(() => endMatchCall(callRoomId, "failed"), CONNECT_TIMEOUT_MS);
+    return () => clearTimeout(timer);
+  }, [status, audioConnected, callRoomId, endMatchCall]);
+
+  // Exactly one dialog per call, whatever ended it.
+  useEffect(() => {
+    if (status !== "ended" || endAlertShownRef.current) return;
+    endAlertShownRef.current = true;
+    if (!endReason || endReason === "self") return;
+    const [title, message] = END_MESSAGES[endReason];
+    showAlert(title, message, [
+      {
+        text: "Tamam",
+        onPress: () => {
+          if (navigation.canGoBack()) navigation.goBack();
+        },
+      },
+    ]);
+  }, [status, endReason, navigation]);
+
+  const handleBridgeMessage = useCallback(
+    (message: { type: string; [key: string]: any }) => {
+      switch (message.type) {
+        case "webrtc-signal":
+          emitWebRTCSignal(message.callRoomId, message.targetId, message.signal);
+          break;
+        case "audio-connected":
+          setAudioConnected(true);
+          break;
+        case "audio-disconnected":
+          setAudioConnected(false);
+          break;
+        case "audio-failed":
+          if (callRoomId) endMatchCall(callRoomId, "failed");
+          break;
+        case "mic-error":
+          setMicError(message.message || "Mikrofon kullanılamıyor");
+          break;
+        case "webrtc-error":
+          console.warn("WebRTC error:", message.message);
+          break;
+      }
+    },
+    [callRoomId, emitWebRTCSignal, endMatchCall, setAudioConnected],
+  );
 
   const handleEndCall = () => {
     if (callRoomId) endMatchCall(callRoomId);
-    resetCallState();
-    navigation.goBack();
+    if (navigation.canGoBack()) navigation.goBack();
   };
 
-  const formatTime = (seconds: number) => {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins < 10 ? "0" : ""}${mins}:${secs < 10 ? "0" : ""}${secs}`;
-  };
-
-  if (!partner) {
+  if (!partner || !callRoomId || !html) {
     return (
       <ScreenWrapper edges={["top", "bottom", "left", "right"]}>
         <View style={styles.connectingContainer}>
-          <Text style={styles.connectingText}>Bağlantı bekleniyor...</Text>
+          <Text style={styles.connectingText}>Aktif görüşme yok</Text>
+          <TouchableOpacity style={styles.fallbackBtn} onPress={handleEndCall}>
+            <Text style={styles.fallbackBtnText}>Geri Dön</Text>
+          </TouchableOpacity>
         </View>
       </ScreenWrapper>
     );
   }
 
-  const htmlContent = getCallHtml(callRoomId, partnerId, isInitiator);
   const connectionLabel = audioConnected
     ? "Canlı ses bağlantısı"
-    : "Ses hattı kuruluyor...";
+    : status === "connected"
+      ? "Bağlantı zayıf, yeniden bağlanıyor..."
+      : "Ses hattı kuruluyor...";
+  const callActive = status !== "ended";
 
   return (
-    <ScreenWrapper
-      edges={["top", "bottom", "left", "right"]}
-      style={styles.container}
-    >
+    <ScreenWrapper edges={["top", "bottom", "left", "right"]} style={styles.container}>
       <View style={styles.glowOrb} />
       <View style={styles.glowOrbSecondary} />
 
-      <WebView
-        {...({
-          ref: webViewRef,
-          source: { html: htmlContent, baseUrl: "http://localhost" },
-          style: styles.hiddenWebView,
-          originWhitelist: ["*"],
-          allowsInlineMediaPlayback: true,
-          mediaPlaybackRequiresUserAction: false,
-          domStorageEnabled: true,
-          javaScriptEnabled: true,
-          onPermissionRequest: (event: any) => {
-            event.nativeEvent.request.grant(
-              event.nativeEvent.request.resources,
-            );
-          },
-          onMessage: handleWebViewMessage,
-        } as any)}
-      />
+      <AudioBridge ref={bridgeRef} html={html} onMessage={handleBridgeMessage} />
 
       <View style={styles.header}>
-        <TouchableOpacity style={styles.backBtn} onPress={handleEndCall}>
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={handleEndCall}
+          accessibilityLabel="Görüşmeyi kapat"
+        >
           <Ionicons name="close" size={24} color={Colors.text} />
         </TouchableOpacity>
         <Text style={styles.callType}>Bire Bir Eşleşme</Text>
@@ -373,10 +223,7 @@ export default function CallScreen({ navigation }: CallScreenProps) {
 
       <View style={styles.profileSection}>
         <View style={styles.avatarBorder}>
-          <LinearGradient
-            colors={Colors.gradients.primary}
-            style={styles.avatarGradient}
-          >
+          <LinearGradient colors={Colors.gradients.primary} style={styles.avatarGradient}>
             <Text style={styles.avatarEmoji}>{partner.avatar || "✨"}</Text>
           </LinearGradient>
           {audioConnected && (
@@ -391,29 +238,21 @@ export default function CallScreen({ navigation }: CallScreenProps) {
         <View style={styles.professionBadge}>
           <Text style={styles.professionText}>{partner.profession}</Text>
         </View>
-        <Text style={styles.bioText} numberOfLines={2}>
-          "{partner.bio}"
-        </Text>
+        {!!partner.bio && (
+          <Text style={styles.bioText} numberOfLines={2}>
+            "{partner.bio}"
+          </Text>
+        )}
       </View>
 
       <View style={styles.timerSection}>
-        <View
-          style={[
-            styles.connectionPill,
-            audioConnected && styles.connectionPillActive,
-          ]}
-        >
+        <View style={[styles.connectionPill, audioConnected && styles.connectionPillActive]}>
           <Ionicons
             name={audioConnected ? "radio" : "hourglass-outline"}
             size={14}
             color={audioConnected ? Colors.success : Colors.warning}
           />
-          <Text
-            style={[
-              styles.connectionText,
-              audioConnected && styles.connectionTextActive,
-            ]}
-          >
+          <Text style={[styles.connectionText, audioConnected && styles.connectionTextActive]}>
             {connectionLabel}
           </Text>
         </View>
@@ -422,28 +261,29 @@ export default function CallScreen({ navigation }: CallScreenProps) {
           <>
             <Text style={styles.timerLabel}>KALAN SÜRE</Text>
             <Text style={styles.timerText}>{formatTime(timeLeft)}</Text>
-            <AudioVisualizer
-              isActive={audioConnected && !partnerMuted}
-              color={Colors.accent}
-            />
+            <AudioVisualizer isActive={audioConnected && !partnerMuted} color={Colors.accent} />
             {partnerMuted && (
-              <Text style={styles.partnerMuteText}>
-                Karşı tarafın mikrofonu kapalı
-              </Text>
+              <Text style={styles.partnerMuteText}>Karşı tarafın mikrofonu kapalı</Text>
             )}
           </>
         ) : (
           <View style={styles.connectingInner}>
-            <AudioVisualizer isActive color={Colors.primary} />
+            <AudioVisualizer isActive={callActive} color={Colors.primary} />
           </View>
+        )}
+
+        {micError && (
+          <Text style={styles.micErrorText}>
+            Mikrofonun açılamadı — karşı tarafı duyabilirsin ama o seni duyamaz.
+          </Text>
         )}
       </View>
 
       <View style={styles.controlsSection}>
         <View style={styles.actionButtonsRow}>
           <TouchableOpacity
-            style={[styles.actionBtn, styles.extendBtn]}
-            onPress={() => callRoomId && extendMatchCall(callRoomId)}
+            style={[styles.actionBtn, styles.extendBtn, !audioConnected && styles.actionBtnDisabled]}
+            onPress={() => extendMatchCall(callRoomId)}
             disabled={!audioConnected}
           >
             <Ionicons name="time-outline" size={20} color="#fff" />
@@ -453,21 +293,14 @@ export default function CallScreen({ navigation }: CallScreenProps) {
           <TouchableOpacity
             style={[
               styles.actionBtn,
-              friendStatus === "added"
-                ? styles.friendAddedBtn
-                : styles.friendBtn,
+              friendStatus === "added" ? styles.friendAddedBtn : styles.friendBtn,
+              !audioConnected && friendStatus !== "added" && styles.actionBtnDisabled,
             ]}
-            onPress={() => callRoomId && sendFriendRequest(callRoomId)}
-            disabled={
-              !audioConnected ||
-              friendStatus === "requested" ||
-              friendStatus === "added"
-            }
+            onPress={() => sendFriendRequest(callRoomId)}
+            disabled={!audioConnected || friendStatus === "requested" || friendStatus === "added"}
           >
             <Ionicons
-              name={
-                friendStatus === "added" ? "checkmark-circle" : "person-add"
-              }
+              name={friendStatus === "added" ? "checkmark-circle" : "person-add"}
               size={20}
               color="#fff"
             />
@@ -483,7 +316,8 @@ export default function CallScreen({ navigation }: CallScreenProps) {
         <View style={styles.mediaControlsRow}>
           <TouchableOpacity
             style={[styles.mediaBtn, isMuted && styles.mediaBtnActive]}
-            onPress={() => callRoomId && toggleMuteState(callRoomId, !isMuted)}
+            onPress={() => toggleMuteState(callRoomId, !isMuted)}
+            accessibilityLabel={isMuted ? "Mikrofonu aç" : "Mikrofonu kapat"}
           >
             <Ionicons
               name={isMuted ? "mic-off" : "mic"}
@@ -495,18 +329,15 @@ export default function CallScreen({ navigation }: CallScreenProps) {
           <TouchableOpacity
             style={[styles.mediaBtn, styles.hangUpBtn]}
             onPress={handleEndCall}
+            accessibilityLabel="Görüşmeyi bitir"
           >
-            <Ionicons
-              name="call"
-              size={28}
-              color="#fff"
-              style={styles.hangUpIcon}
-            />
+            <Ionicons name="call" size={28} color="#fff" style={styles.hangUpIcon} />
           </TouchableOpacity>
 
           <TouchableOpacity
             style={[styles.mediaBtn, !isSpeakerOn && styles.mediaBtnActive]}
             onPress={() => setIsSpeakerOn(!isSpeakerOn)}
+            accessibilityLabel={isSpeakerOn ? "Ahizeye geç" : "Hoparlöre geç"}
           >
             <Ionicons
               name={isSpeakerOn ? "volume-high" : "volume-mute"}
@@ -524,12 +355,6 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: Spacing.lg,
     justifyContent: "space-between",
-  },
-  hiddenWebView: {
-    width: 0,
-    height: 0,
-    position: "absolute",
-    opacity: 0,
   },
   glowOrb: {
     position: "absolute",
@@ -721,6 +546,27 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: Colors.primary,
   },
+  fallbackBtn: {
+    marginTop: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderRadius: 14,
+    backgroundColor: Colors.surfaceElevated,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  fallbackBtnText: {
+    color: Colors.text,
+    fontWeight: "700",
+  },
+  micErrorText: {
+    marginTop: Spacing.sm,
+    paddingHorizontal: Spacing.lg,
+    textAlign: "center",
+    fontSize: 12,
+    color: Colors.warning,
+    fontWeight: "600",
+  },
   controlsSection: {
     zIndex: 1,
     paddingBottom: Spacing.sm,
@@ -754,6 +600,9 @@ const styles = StyleSheet.create({
   },
   friendAddedBtn: {
     backgroundColor: Colors.success,
+  },
+  actionBtnDisabled: {
+    opacity: 0.45,
   },
   actionBtnText: {
     color: "#fff",

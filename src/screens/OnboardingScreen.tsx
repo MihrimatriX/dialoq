@@ -16,6 +16,7 @@ import { Ionicons } from "@expo/vector-icons";
 import { Colors, Spacing, Typography } from "../theme/colors";
 import { useApp } from "../context/AppContext";
 import ScreenWrapper from "../components/ScreenWrapper";
+import { showAlert } from "../utils/alert";
 
 const { width: SCREEN_WIDTH } = Dimensions.get("window");
 
@@ -80,7 +81,7 @@ export default function OnboardingScreen() {
 
   const handleSubmit = () => {
     if (!name.trim()) {
-      alert("Lütfen adınızı girin.");
+      showAlert("İsim Gerekli", "Lütfen adını veya bir rumuz gir.");
       return;
     }
     completeOnboarding({

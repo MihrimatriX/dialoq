@@ -3,10 +3,12 @@ import React, {
   useState,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   ReactNode,
   useCallback,
 } from "react";
+import { Platform } from "react-native";
 import io, { Socket } from "socket.io-client";
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
@@ -18,8 +20,10 @@ const STORAGE_KEYS = {
   friends: "vadiden:friends",
 } as const;
 
+export const CALL_DURATION_SEC = 45;
+
 const DEFAULT_CALL_STATE: CallState = {
-  timeLeft: 45,
+  timeLeft: CALL_DURATION_SEC,
   isMuted: false,
   partnerMuted: false,
   status: "connecting",
@@ -29,10 +33,14 @@ const DEFAULT_CALL_STATE: CallState = {
   audioConnected: false,
 };
 
+export const ANY_PROFESSION = "Herhangi Biri";
+
 export type MatchRejectionReason =
   | "timeout"
   | "rejected"
-  | "partnerDisconnected";
+  | "partnerDisconnected"
+  | "connectionLost"
+  | "invalidProfile";
 
 export interface MatchData {
   callRoomId: string;
@@ -45,6 +53,8 @@ export interface Topic {
   label: string;
   emoji: string;
 }
+
+type SignalListener = (payload: any) => void;
 
 interface AppContextType {
   user: User;
@@ -65,6 +75,7 @@ interface AppContextType {
   roomError: string | null;
   completeOnboarding: (profileData: User) => void;
   updateProfile: (profileData: User) => void;
+  removeFriend: (friend: Friend) => void;
   clearMatchRejection: () => void;
   resetCallState: () => void;
   joinMatchQueue: (filterName: string) => void;
@@ -73,24 +84,21 @@ interface AppContextType {
   rejectProposedMatch: (proposedMatchId: string) => void;
   extendMatchCall: (callRoomId: string) => void;
   sendFriendRequest: (callRoomId: string) => void;
-  endMatchCall: (callRoomId: string) => void;
+  endMatchCall: (callRoomId: string, reason?: CallState["endReason"]) => void;
   toggleMuteState: (callRoomId: string, isMuted: boolean) => void;
   emitWebRTCSignal: (callRoomId: string, targetId: string, signal: any) => void;
-  subscribeWebRTCSignals: (callback: (payload: any) => void) => () => void;
+  subscribeWebRTCSignals: (callback: SignalListener) => () => void;
   setAudioConnected: (connected: boolean) => void;
   fetchVoiceRooms: () => void;
-  createVoiceRoom: (
-    title: string,
-    topic: string,
-    topicEmoji: string,
-  ) => Promise<VoiceRoom>;
+  createVoiceRoom: (title: string, topic: string, topicEmoji: string) => Promise<VoiceRoom>;
   joinVoiceRoom: (roomId: string) => Promise<VoiceRoom>;
   leaveVoiceRoom: (roomId: string) => void;
   requestStage: (roomId: string) => void;
+  lowerHand: (roomId: string) => void;
   leaveStageSeat: (roomId: string) => void;
   approveHandRaise: (roomId: string, targetId: string) => void;
   emitRoomWebRTCSignal: (roomId: string, targetId: string, signal: any) => void;
-  subscribeRoomWebRTCSignals: (callback: (payload: any) => void) => () => void;
+  subscribeRoomWebRTCSignals: (callback: SignalListener) => () => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -99,13 +107,19 @@ const getSocketServerUrl = (): string => {
   const fromEnv = process.env.EXPO_PUBLIC_SOCKET_SERVER_URL;
   if (fromEnv) return fromEnv.replace(/\/$/, "");
 
+  if (Platform.OS === "web" && typeof window !== "undefined") {
+    return `${window.location.protocol}//${window.location.hostname}:3000`;
+  }
+
+  // In Expo Go the bundler host is the developer's machine, which is also
+  // where the backend runs.
   const hostUri =
     Constants.expoConfig?.hostUri ||
     (Constants.manifest2 as any)?.extra?.expoGo?.developer?.toolUri ||
     (Constants.manifest as any)?.hostUri;
 
   if (hostUri) {
-    const cleanHost = hostUri.replace("exp://", "");
+    const cleanHost = hostUri.replace(/^\w+:\/\//, "");
     const ip = cleanHost.split(":")[0];
     return `http://${ip}:3000`;
   }
@@ -116,6 +130,20 @@ export const SOCKET_SERVER_URL = getSocketServerUrl();
 console.log("Connecting to Socket Server at:", SOCKET_SERVER_URL);
 
 const ROOM_JOIN_TIMEOUT_MS = 12_000;
+
+const createLocalId = () =>
+  `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+
+const friendKey = (f: User) => f.id || `${f.name}|${f.profession}`;
+
+function parseJson<T>(raw: string | null, fallback: T): T {
+  if (!raw) return fallback;
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    return fallback;
+  }
+}
 
 function waitForVoiceRoomEvent(
   sock: Socket,
@@ -164,12 +192,10 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [friends, setFriends] = useState<Friend[]>([]);
 
-  const [socket, setSocket] = useState<Socket | null>(null);
   const [socketId, setSocketId] = useState<string | null>(null);
   const [socketConnected, setSocketConnected] = useState<boolean>(false);
   const [proposalData, setProposalData] = useState<ProposalData | null>(null);
-  const [matchRejection, setMatchRejection] =
-    useState<MatchRejectionReason | null>(null);
+  const [matchRejection, setMatchRejection] = useState<MatchRejectionReason | null>(null);
   const [matchData, setMatchData] = useState<MatchData | null>(null);
   const [callState, setCallState] = useState<CallState>(DEFAULT_CALL_STATE);
 
@@ -178,16 +204,33 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const [currentRoom, setCurrentRoom] = useState<VoiceRoom | null>(null);
   const [roomError, setRoomError] = useState<string | null>(null);
 
-  const webrtcSignalListenersRef = useRef<Set<(payload: any) => void>>(
-    new Set(),
-  );
-  const roomWebRTCSignalListenersRef = useRef<Set<(payload: any) => void>>(
-    new Set(),
-  );
+  const webrtcSignalListenersRef = useRef<Set<SignalListener>>(new Set());
+  const roomWebRTCSignalListenersRef = useRef<Set<SignalListener>>(new Set());
   const socketRef = useRef<Socket | null>(null);
-  const socketIdRef = useRef<string | null>(null);
+
+  // Latest values for socket handlers, which are registered once per connection.
   const userRef = useRef(user);
   userRef.current = user;
+  const callStateRef = useRef(callState);
+  callStateRef.current = callState;
+  const proposalRef = useRef(proposalData);
+  proposalRef.current = proposalData;
+  const currentRoomIdRef = useRef<string | null>(null);
+  /** Filter of the active queue search, so it can be resumed after a reconnect. */
+  const queueFilterRef = useRef<string | null>(null);
+
+  const addFriend = useCallback((friend: User | null | undefined) => {
+    if (!friend?.name) return;
+    const key = friendKey(friend);
+    if (key === friendKey(userRef.current)) return;
+    setFriends((prev) => {
+      const existing = prev.findIndex((f) => friendKey(f) === key);
+      if (existing === -1) return [...prev, { ...friend, addedAt: Date.now() }];
+      const next = [...prev];
+      next[existing] = { ...prev[existing], ...friend };
+      return next;
+    });
+  }, []);
 
   useEffect(() => {
     async function hydrate() {
@@ -197,9 +240,15 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
           AsyncStorage.getItem(STORAGE_KEYS.isOnboarded),
           AsyncStorage.getItem(STORAGE_KEYS.friends),
         ]);
-        if (userJson) setUser(JSON.parse(userJson));
-        if (onboarded === "true") setIsOnboarded(true);
-        if (friendsJson) setFriends(JSON.parse(friendsJson));
+        const storedUser = parseJson<User | null>(userJson, null);
+        if (storedUser?.name) {
+          setUser({ ...storedUser, id: storedUser.id || createLocalId() });
+          if (onboarded === "true") setIsOnboarded(true);
+        }
+        const storedFriends = parseJson<Friend[]>(friendsJson, []);
+        if (Array.isArray(storedFriends)) {
+          setFriends(storedFriends.filter((f) => f && typeof f.name === "string"));
+        }
       } catch (err) {
         console.warn("Storage hydrate failed:", err);
       } finally {
@@ -211,25 +260,197 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
 
   useEffect(() => {
     if (!isHydrated) return;
-    AsyncStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user)).catch(
-      () => {},
-    );
+    AsyncStorage.setItem(STORAGE_KEYS.user, JSON.stringify(user)).catch(() => {});
   }, [user, isHydrated]);
 
   useEffect(() => {
     if (!isHydrated) return;
-    AsyncStorage.setItem(
-      STORAGE_KEYS.isOnboarded,
-      isOnboarded ? "true" : "false",
-    ).catch(() => {});
+    AsyncStorage.setItem(STORAGE_KEYS.isOnboarded, isOnboarded ? "true" : "false").catch(
+      () => {},
+    );
   }, [isOnboarded, isHydrated]);
 
   useEffect(() => {
     if (!isHydrated) return;
-    AsyncStorage.setItem(STORAGE_KEYS.friends, JSON.stringify(friends)).catch(
-      () => {},
-    );
+    AsyncStorage.setItem(STORAGE_KEYS.friends, JSON.stringify(friends)).catch(() => {});
   }, [friends, isHydrated]);
+
+  useEffect(() => {
+    if (!isOnboarded || !isHydrated) return undefined;
+
+    const socketClient = io(SOCKET_SERVER_URL, {
+      transports: ["polling", "websocket"],
+      reconnection: true,
+      reconnectionAttempts: Infinity,
+      reconnectionDelay: 1_000,
+      reconnectionDelayMax: 5_000,
+      timeout: 10_000,
+    });
+    socketRef.current = socketClient;
+    let topicsLoaded = false;
+
+    socketClient.on("connect", () => {
+      setSocketId(socketClient.id || null);
+      setSocketConnected(true);
+      socketClient.emit("getVoiceRooms");
+
+      // The server forgets everything about a socket when it drops, so
+      // resume whatever the user was doing.
+      if (queueFilterRef.current) {
+        socketClient.emit("joinQueue", {
+          user: userRef.current,
+          filter: queueFilterRef.current,
+        });
+      }
+      if (currentRoomIdRef.current) {
+        socketClient.emit("joinVoiceRoom", {
+          roomId: currentRoomIdRef.current,
+          user: userRef.current,
+        });
+      }
+
+      if (!topicsLoaded) {
+        fetch(`${SOCKET_SERVER_URL}/api/rooms`)
+          .then((res) => res.json())
+          .then((data) => {
+            topicsLoaded = true;
+            if (Array.isArray(data.topics)) setRoomTopics(data.topics);
+          })
+          .catch(() => {});
+      }
+    });
+
+    socketClient.on("disconnect", () => {
+      setSocketConnected(false);
+      const call = callStateRef.current;
+      if (call.callRoomId && call.status !== "ended") {
+        setCallState((prev) => ({ ...prev, status: "ended", endReason: "connectionLost" }));
+      }
+      if (proposalRef.current) {
+        setProposalData(null);
+        setMatchRejection("connectionLost");
+      }
+    });
+
+    socketClient.on("connect_error", (err) => {
+      console.warn("Socket connect error:", err.message);
+      setSocketConnected(false);
+    });
+
+    socketClient.on("queueError", () => {
+      queueFilterRef.current = null;
+      setMatchRejection("invalidProfile");
+    });
+
+    socketClient.on("matchProposed", (payload: ProposalData) => {
+      queueFilterRef.current = null;
+      setProposalData({ ...payload, partnerApproved: false });
+    });
+
+    socketClient.on("partnerApproved", () => {
+      setProposalData((prev) => (prev ? { ...prev, partnerApproved: true } : prev));
+    });
+
+    socketClient.on(
+      "matchApproved",
+      ({ callRoomId, partner, isInitiator, myId, partnerId }: any) => {
+        setProposalData(null);
+        setMatchData({ callRoomId, partner, isInitiator });
+        setCallState({
+          ...DEFAULT_CALL_STATE,
+          callRoomId,
+          partner,
+          myId,
+          partnerId,
+          isInitiator,
+        });
+      },
+    );
+
+    socketClient.on("matchRejected", ({ reason }: { reason: MatchRejectionReason }) => {
+      queueFilterRef.current = null;
+      setProposalData(null);
+      setMatchRejection(reason);
+    });
+
+    socketClient.on("webrtc-signal", (payload: any) => {
+      webrtcSignalListenersRef.current.forEach((listener) => listener(payload));
+    });
+
+    socketClient.on("room-webrtc-signal", (payload: any) => {
+      roomWebRTCSignalListenersRef.current.forEach((listener) => listener(payload));
+    });
+
+    socketClient.on("callExtended", ({ addedTime }: { addedTime: number }) => {
+      setCallState((prev) => ({ ...prev, timeLeft: prev.timeLeft + (Number(addedTime) || 0) }));
+    });
+
+    socketClient.on("friendRequestReceived", () => {
+      setCallState((prev) =>
+        prev.friendStatus === "none" ? { ...prev, friendStatus: "received" } : prev,
+      );
+    });
+
+    socketClient.on("friendRequestAccepted", ({ user: partnerUser }: { user: User }) => {
+      setCallState((prev) => ({ ...prev, friendStatus: "added" }));
+      addFriend(partnerUser);
+    });
+
+    socketClient.on("partnerMuteState", ({ isMuted }: { isMuted: boolean }) => {
+      setCallState((prev) => ({ ...prev, partnerMuted: isMuted }));
+    });
+
+    socketClient.on("callEnded", () => {
+      setCallState((prev) =>
+        prev.status === "ended" ? prev : { ...prev, status: "ended", endReason: "partnerLeft" },
+      );
+    });
+
+    socketClient.on("voiceRoomsList", (rooms: VoiceRoom[]) => {
+      if (Array.isArray(rooms)) setVoiceRooms(rooms);
+    });
+
+    socketClient.on("voiceRoomJoined", (room: VoiceRoom) => {
+      currentRoomIdRef.current = room.id;
+      setCurrentRoom(room);
+      setRoomError(null);
+    });
+
+    socketClient.on("roomStateUpdated", (room: VoiceRoom) => {
+      setCurrentRoom((prev) => (prev && prev.id === room.id ? room : prev));
+      setVoiceRooms((prev) => prev.map((r) => (r.id === room.id ? room : r)));
+    });
+
+    socketClient.on("voiceRoomError", ({ message }: { message: string }) => {
+      setRoomError(message || "Oda hatası");
+    });
+
+    return () => {
+      socketClient.removeAllListeners();
+      socketClient.disconnect();
+      socketRef.current = null;
+      setSocketId(null);
+      setSocketConnected(false);
+    };
+  }, [isOnboarded, isHydrated, addFriend]);
+
+  // --- Profile -----------------------------------------------------------------
+
+  const completeOnboarding = useCallback((profileData: User) => {
+    setUser({ ...profileData, id: profileData.id || userRef.current.id || createLocalId() });
+    setIsOnboarded(true);
+  }, []);
+
+  const updateProfile = useCallback((profileData: User) => {
+    setUser({ ...profileData, id: userRef.current.id || createLocalId() });
+  }, []);
+
+  const removeFriend = useCallback((friend: Friend) => {
+    const key = friendKey(friend);
+    setFriends((prev) => prev.filter((f) => friendKey(f) !== key));
+  }, []);
+
+  // --- Matchmaking -------------------------------------------------------------
 
   const clearMatchRejection = useCallback(() => setMatchRejection(null), []);
 
@@ -238,386 +459,235 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
     setMatchData(null);
   }, []);
 
-  useEffect(() => {
-    if (!isOnboarded || !isHydrated) return undefined;
-
-    const socketClient = io(SOCKET_SERVER_URL, {
-      transports: ["polling", "websocket"],
-      reconnection: true,
-      reconnectionAttempts: 8,
-      timeout: 10_000,
-    });
-
-    socketRef.current = socketClient;
-
-    socketClient.on("connect", () => {
-      console.log("Socket Connected to Server:", socketClient.id);
-      socketIdRef.current = socketClient.id || null;
-      setSocketId(socketClient.id || null);
-      setSocketConnected(true);
-      socketClient.emit("getVoiceRooms");
-    });
-
-    socketClient.on("disconnect", () => {
-      setSocketConnected(false);
-    });
-
-    socketClient.on("connect_error", (err) => {
-      console.warn("Socket connect error:", err.message);
-      setSocketConnected(false);
-    });
-
-    socketClient.on(
-      "matchProposed",
-      ({ proposedMatchId, partner, isInitiator, myId, partnerId }: any) => {
-        setProposalData({
-          proposedMatchId,
-          partner,
-          isInitiator,
-          myId,
-          partnerId,
-        });
-      },
-    );
-
-    socketClient.on(
-      "matchApproved",
-      ({ callRoomId, partner, isInitiator, myId, partnerId }: any) => {
-        setProposalData(null);
-        setMatchData({ callRoomId, partner, isInitiator });
-        setCallState({
-          timeLeft: 45,
-          isMuted: false,
-          partnerMuted: false,
-          status: "connecting",
-          friendStatus: "none",
-          callRoomId,
-          partner,
-          myId,
-          partnerId,
-          isInitiator,
-          audioConnected: false,
-        });
-      },
-    );
-
-    socketClient.on("webrtc-signal", (payload: any) => {
-      webrtcSignalListenersRef.current.forEach((listener) => listener(payload));
-    });
-
-    socketClient.on("room-webrtc-signal", (payload: any) => {
-      roomWebRTCSignalListenersRef.current.forEach((listener) =>
-        listener(payload),
-      );
-    });
-
-    socketClient.on(
-      "matchRejected",
-      ({ reason }: { reason: MatchRejectionReason }) => {
-        setProposalData(null);
-        setMatchRejection(reason);
-      },
-    );
-
-    socketClient.on("callExtended", ({ addedTime }: any) => {
-      setCallState((prev) => ({
-        ...prev,
-        timeLeft: prev.timeLeft + addedTime,
-      }));
-    });
-
-    socketClient.on("friendRequestReceived", () => {
-      setCallState((prev) => ({
-        ...prev,
-        friendStatus: prev.friendStatus === "requested" ? "added" : "received",
-      }));
-    });
-
-    socketClient.on("friendRequestAccepted", ({ user: partnerUser }: any) => {
-      setCallState((prev) => ({ ...prev, friendStatus: "added" }));
-      if (partnerUser) {
-        setFriends((prev) => {
-          if (!prev.some((f) => f.name === partnerUser.name)) {
-            return [...prev, partnerUser];
-          }
-          return prev;
-        });
-      }
-    });
-
-    socketClient.on("partnerMuteState", ({ isMuted }: any) => {
-      setCallState((prev) => ({ ...prev, partnerMuted: isMuted }));
-    });
-
-    socketClient.on("callEnded", () => {
-      setCallState((prev) => ({ ...prev, status: "ended" }));
-    });
-
-    socketClient.on("voiceRoomsList", (rooms: VoiceRoom[]) => {
-      setVoiceRooms(rooms);
-    });
-
-    socketClient.on("voiceRoomCreated", (room: VoiceRoom) => {
-      setVoiceRooms((prev) => {
-        const exists = prev.some((r) => r.id === room.id);
-        if (exists) return prev.map((r) => (r.id === room.id ? room : r));
-        return [room, ...prev];
-      });
-    });
-
-    socketClient.on("voiceRoomJoined", (room: VoiceRoom) => {
-      setCurrentRoom(room);
-      setRoomError(null);
-    });
-
-    socketClient.on("roomStateUpdated", (room: VoiceRoom) => {
-      setCurrentRoom(room);
-      setVoiceRooms((prev) => prev.map((r) => (r.id === room.id ? room : r)));
-    });
-
-    socketClient.on("voiceRoomLeft", () => {
-      setCurrentRoom(null);
-    });
-
-    socketClient.on("voiceRoomError", ({ message }: any) => {
-      setRoomError(message);
-    });
-
-    setSocket(socketClient);
-
-    fetch(`${SOCKET_SERVER_URL}/api/rooms`)
-      .then((res) => res.json())
-      .then((data) => {
-        if (data.rooms) setVoiceRooms(data.rooms);
-        if (data.topics) setRoomTopics(data.topics);
-      })
-      .catch(() => {});
-
-    return () => {
-      socketClient.disconnect();
-      socketRef.current = null;
-      socketIdRef.current = null;
-      setSocket(null);
-      setSocketId(null);
-      setSocketConnected(false);
-    };
-  }, [isOnboarded, isHydrated]);
-
-  const completeOnboarding = (profileData: User) => {
-    setUser(profileData);
-    setIsOnboarded(true);
-  };
-
-  const updateProfile = (profileData: User) => {
-    setUser(profileData);
-  };
-
-  const joinMatchQueue = (filterName: string) => {
-    const sock = socketRef.current;
-    if (!sock) return;
+  const joinMatchQueue = useCallback((filterName: string) => {
+    queueFilterRef.current = filterName;
     setMatchData(null);
     setProposalData(null);
     setMatchRejection(null);
-    sock.emit("joinQueue", { user: userRef.current, filter: filterName });
-  };
+    socketRef.current?.emit("joinQueue", { user: userRef.current, filter: filterName });
+  }, []);
 
-  const leaveMatchQueue = () => {
-    const sock = socketRef.current;
-    if (!sock) return;
-    sock.emit("leaveQueue");
-  };
+  const leaveMatchQueue = useCallback(() => {
+    queueFilterRef.current = null;
+    socketRef.current?.emit("leaveQueue");
+  }, []);
 
-  const approveProposedMatch = (proposedMatchId: string) => {
+  const approveProposedMatch = useCallback((proposedMatchId: string) => {
     socketRef.current?.emit("approveMatch", { proposedMatchId });
-  };
+  }, []);
 
-  const rejectProposedMatch = (proposedMatchId: string) => {
+  const rejectProposedMatch = useCallback((proposedMatchId: string) => {
     socketRef.current?.emit("rejectMatch", { proposedMatchId });
     setProposalData(null);
-  };
+  }, []);
 
-  const extendMatchCall = (callRoomId: string) => {
+  // --- 1-to-1 call -------------------------------------------------------------
+
+  const extendMatchCall = useCallback((callRoomId: string) => {
     socketRef.current?.emit("extendCall", { callRoomId });
-  };
+  }, []);
 
-  const sendFriendRequest = (callRoomId: string) => {
-    const sock = socketRef.current;
-    if (!sock) return;
-    setCallState((prev) => {
-      if (prev.friendStatus === "received") {
-        sock.emit("acceptFriendRequest", { callRoomId, user: userRef.current });
-        if (prev.partner) {
-          setFriends((f) =>
-            f.some((x) => x.name === prev.partner!.name)
-              ? f
-              : [...f, prev.partner!],
-          );
-        }
-        sock.emit("sendFriendRequest", { callRoomId });
-        return { ...prev, friendStatus: "added" };
-      }
-      sock.emit("sendFriendRequest", { callRoomId });
-      return { ...prev, friendStatus: "requested" };
-    });
-  };
+  const sendFriendRequest = useCallback((callRoomId: string) => {
+    socketRef.current?.emit("sendFriendRequest", { callRoomId });
+    // The server confirms with friendRequestAccepted once both sides asked.
+    setCallState((prev) =>
+      prev.friendStatus === "added" ? prev : { ...prev, friendStatus: "requested" },
+    );
+  }, []);
 
-  const endMatchCall = (callRoomId: string) => {
-    socketRef.current?.emit("endCall", { callRoomId });
-    setCallState((prev) => ({ ...prev, status: "ended" }));
-  };
+  const endMatchCall = useCallback(
+    (callRoomId: string, reason: CallState["endReason"] = "self") => {
+      socketRef.current?.emit("endCall", { callRoomId });
+      setCallState((prev) =>
+        prev.status === "ended" ? prev : { ...prev, status: "ended", endReason: reason },
+      );
+    },
+    [],
+  );
 
-  const toggleMuteState = (callRoomId: string, isMutedVal: boolean) => {
+  const toggleMuteState = useCallback((callRoomId: string, isMutedVal: boolean) => {
     setCallState((prev) => ({ ...prev, isMuted: isMutedVal }));
     socketRef.current?.emit("toggleMute", { callRoomId, isMuted: isMutedVal });
-  };
+  }, []);
 
-  const emitWebRTCSignal = (
-    callRoomId: string,
-    targetId: string,
-    signal: any,
-  ) => {
+  const emitWebRTCSignal = useCallback((callRoomId: string, targetId: string, signal: any) => {
     socketRef.current?.emit("webrtc-signal", { callRoomId, targetId, signal });
-  };
+  }, []);
 
-  const subscribeWebRTCSignals = (callback: (payload: any) => void) => {
+  const subscribeWebRTCSignals = useCallback((callback: SignalListener) => {
     webrtcSignalListenersRef.current.add(callback);
     return () => {
       webrtcSignalListenersRef.current.delete(callback);
     };
-  };
+  }, []);
 
-  const setAudioConnected = (connected: boolean) => {
-    setCallState((prev) => ({
-      ...prev,
-      audioConnected: connected,
-      status: connected ? "connected" : prev.status,
-    }));
-  };
+  const setAudioConnected = useCallback((connected: boolean) => {
+    setCallState((prev) =>
+      prev.status === "ended"
+        ? prev
+        : {
+            ...prev,
+            audioConnected: connected,
+            status: connected ? "connected" : prev.status,
+          },
+    );
+  }, []);
 
-  const fetchVoiceRooms = () => {
+  // --- Voice rooms -------------------------------------------------------------
+
+  const fetchVoiceRooms = useCallback(() => {
     socketRef.current?.emit("getVoiceRooms");
-  };
+  }, []);
 
   const createVoiceRoom = useCallback(
-    async (
-      title: string,
-      topic: string,
-      topicEmoji: string,
-    ): Promise<VoiceRoom> => {
+    async (title: string, topic: string, topicEmoji: string): Promise<VoiceRoom> => {
       const sock = socketRef.current;
       if (!sock?.connected) {
         throw new Error("Sunucuya bağlanılamadı. Backend çalışıyor mu?");
       }
       setRoomError(null);
       const joined = waitForVoiceRoomEvent(sock);
-      sock.emit("createVoiceRoom", {
-        title,
-        topic,
-        topicEmoji,
-        user: userRef.current,
-      });
+      sock.emit("createVoiceRoom", { title, topic, topicEmoji, user: userRef.current });
       return joined;
     },
     [],
   );
 
-  const joinVoiceRoom = useCallback(
-    async (roomId: string): Promise<VoiceRoom> => {
-      const sock = socketRef.current;
-      if (!sock?.connected) {
-        throw new Error("Sunucuya bağlanılamadı. Backend çalışıyor mu?");
-      }
-      setRoomError(null);
-      const joined = waitForVoiceRoomEvent(sock, (room) => room.id === roomId);
-      sock.emit("joinVoiceRoom", { roomId, user: userRef.current });
-      return joined;
-    },
-    [],
-  );
+  const joinVoiceRoom = useCallback(async (roomId: string): Promise<VoiceRoom> => {
+    const sock = socketRef.current;
+    if (!sock?.connected) {
+      throw new Error("Sunucuya bağlanılamadı. Backend çalışıyor mu?");
+    }
+    setRoomError(null);
+    const joined = waitForVoiceRoomEvent(sock, (room) => room.id === roomId);
+    sock.emit("joinVoiceRoom", { roomId, user: userRef.current });
+    return joined;
+  }, []);
 
-  const leaveVoiceRoom = (roomId: string) => {
+  const leaveVoiceRoom = useCallback((roomId: string) => {
+    currentRoomIdRef.current = null;
     socketRef.current?.emit("leaveVoiceRoom", { roomId });
     setCurrentRoom(null);
-  };
+    setRoomError(null);
+  }, []);
 
-  const requestStage = (roomId: string) => {
-    socketRef.current?.emit("requestStage", { roomId, user: userRef.current });
-  };
+  const requestStage = useCallback((roomId: string) => {
+    socketRef.current?.emit("requestStage", { roomId });
+  }, []);
 
-  const leaveStageSeat = (roomId: string) => {
-    socketRef.current?.emit("leaveStageSeat", {
-      roomId,
-      user: userRef.current,
-    });
-  };
+  const lowerHand = useCallback((roomId: string) => {
+    socketRef.current?.emit("lowerHand", { roomId });
+  }, []);
 
-  const approveHandRaise = (roomId: string, targetId: string) => {
+  const leaveStageSeat = useCallback((roomId: string) => {
+    socketRef.current?.emit("leaveStageSeat", { roomId });
+  }, []);
+
+  const approveHandRaise = useCallback((roomId: string, targetId: string) => {
     socketRef.current?.emit("approveHandRaise", { roomId, targetId });
-  };
+  }, []);
 
-  const emitRoomWebRTCSignal = (
-    roomId: string,
-    targetId: string,
-    signal: any,
-  ) => {
+  const emitRoomWebRTCSignal = useCallback((roomId: string, targetId: string, signal: any) => {
     socketRef.current?.emit("room-webrtc-signal", { roomId, targetId, signal });
-  };
+  }, []);
 
-  const subscribeRoomWebRTCSignals = (callback: (payload: any) => void) => {
+  const subscribeRoomWebRTCSignals = useCallback((callback: SignalListener) => {
     roomWebRTCSignalListenersRef.current.add(callback);
     return () => {
       roomWebRTCSignalListenersRef.current.delete(callback);
     };
-  };
+  }, []);
 
-  return (
-    <AppContext.Provider
-      value={{
-        user,
-        isOnboarded,
-        isHydrated,
-        friends,
-        socketId,
-        socketConnected,
-        proposalData,
-        matchRejection,
-        matchData,
-        setMatchData,
-        callState,
-        setCallState,
-        voiceRooms,
-        roomTopics,
-        currentRoom,
-        roomError,
-        completeOnboarding,
-        updateProfile,
-        clearMatchRejection,
-        resetCallState,
-        joinMatchQueue,
-        leaveMatchQueue,
-        approveProposedMatch,
-        rejectProposedMatch,
-        extendMatchCall,
-        sendFriendRequest,
-        endMatchCall,
-        toggleMuteState,
-        emitWebRTCSignal,
-        subscribeWebRTCSignals,
-        setAudioConnected,
-        fetchVoiceRooms,
-        createVoiceRoom,
-        joinVoiceRoom,
-        leaveVoiceRoom,
-        requestStage,
-        leaveStageSeat,
-        approveHandRaise,
-        emitRoomWebRTCSignal,
-        subscribeRoomWebRTCSignals,
-      }}
-    >
-      {children}
-    </AppContext.Provider>
+  const value = useMemo<AppContextType>(
+    () => ({
+      user,
+      isOnboarded,
+      isHydrated,
+      friends,
+      socketId,
+      socketConnected,
+      proposalData,
+      matchRejection,
+      matchData,
+      setMatchData,
+      callState,
+      setCallState,
+      voiceRooms,
+      roomTopics,
+      currentRoom,
+      roomError,
+      completeOnboarding,
+      updateProfile,
+      removeFriend,
+      clearMatchRejection,
+      resetCallState,
+      joinMatchQueue,
+      leaveMatchQueue,
+      approveProposedMatch,
+      rejectProposedMatch,
+      extendMatchCall,
+      sendFriendRequest,
+      endMatchCall,
+      toggleMuteState,
+      emitWebRTCSignal,
+      subscribeWebRTCSignals,
+      setAudioConnected,
+      fetchVoiceRooms,
+      createVoiceRoom,
+      joinVoiceRoom,
+      leaveVoiceRoom,
+      requestStage,
+      lowerHand,
+      leaveStageSeat,
+      approveHandRaise,
+      emitRoomWebRTCSignal,
+      subscribeRoomWebRTCSignals,
+    }),
+    [
+      user,
+      isOnboarded,
+      isHydrated,
+      friends,
+      socketId,
+      socketConnected,
+      proposalData,
+      matchRejection,
+      matchData,
+      callState,
+      voiceRooms,
+      roomTopics,
+      currentRoom,
+      roomError,
+      completeOnboarding,
+      updateProfile,
+      removeFriend,
+      clearMatchRejection,
+      resetCallState,
+      joinMatchQueue,
+      leaveMatchQueue,
+      approveProposedMatch,
+      rejectProposedMatch,
+      extendMatchCall,
+      sendFriendRequest,
+      endMatchCall,
+      toggleMuteState,
+      emitWebRTCSignal,
+      subscribeWebRTCSignals,
+      setAudioConnected,
+      fetchVoiceRooms,
+      createVoiceRoom,
+      joinVoiceRoom,
+      leaveVoiceRoom,
+      requestStage,
+      lowerHand,
+      leaveStageSeat,
+      approveHandRaise,
+      emitRoomWebRTCSignal,
+      subscribeRoomWebRTCSignals,
+    ],
   );
+
+  return <AppContext.Provider value={value}>{children}</AppContext.Provider>;
 };
 
 export const useApp = () => {

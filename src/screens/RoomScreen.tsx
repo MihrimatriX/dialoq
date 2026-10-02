@@ -1,20 +1,21 @@
-import React, { useEffect, useRef, useCallback, useState } from "react";
+import React, { useEffect, useRef, useCallback, useMemo, useState } from "react";
 import {
   StyleSheet,
   Text,
   View,
   TouchableOpacity,
   ScrollView,
-  Alert,
   ActivityIndicator,
 } from "react-native";
-import { WebView, WebViewMessageEvent } from "react-native-webview";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, Spacing, Typography } from "../theme/colors";
 import { setupVoiceAudioSession } from "../utils/callAudioSession";
+import { showAlert } from "../utils/alert";
 import { useApp } from "../context/AppContext";
 import ScreenWrapper from "../components/ScreenWrapper";
 import AudioVisualizer from "../components/AudioVisualizer";
+import AudioBridge from "../components/AudioBridge";
+import { AudioBridgeHandle, toScriptLiteral } from "../components/AudioBridge.types";
 import { getRoomWebRtcHtml } from "../utils/roomWebRtcHtml";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { RootStackParamList } from "../navigation/AppNavigator";
@@ -22,10 +23,14 @@ import { RoomParticipant } from "../types";
 
 type RoomScreenProps = NativeStackScreenProps<RootStackParamList, "RoomScreen">;
 
+const DEFAULT_MAX_SPEAKERS = 8;
+
 interface ParticipantAvatarProps {
   participant: RoomParticipant;
   isSpeaker: boolean;
   isMe: boolean;
+  isModerator?: boolean;
+  handRaised?: boolean;
   size?: number;
 }
 
@@ -33,6 +38,8 @@ function ParticipantAvatar({
   participant,
   isSpeaker,
   isMe,
+  isModerator = false,
+  handRaised = false,
   size = 72,
 }: ParticipantAvatarProps) {
   return (
@@ -50,7 +57,12 @@ function ParticipantAvatar({
         </Text>
         {isSpeaker && (
           <View style={styles.micBadge}>
-            <Ionicons name="mic" size={10} color="#fff" />
+            <Ionicons name={isModerator ? "star" : "mic"} size={10} color="#fff" />
+          </View>
+        )}
+        {handRaised && (
+          <View style={[styles.micBadge, styles.handBadge]}>
+            <Text style={styles.handBadgeText}>✋</Text>
           </View>
         )}
       </View>
@@ -58,7 +70,7 @@ function ParticipantAvatar({
         {isMe ? "Sen" : participant.name}
       </Text>
       <Text style={styles.participantProf} numberOfLines={1}>
-        {participant.profession}
+        {isModerator ? "Moderatör" : participant.profession}
       </Text>
     </View>
   );
@@ -66,144 +78,181 @@ function ParticipantAvatar({
 
 export default function RoomScreen({ navigation }: RoomScreenProps) {
   const {
-    user,
     socketId,
     currentRoom,
     roomError,
     leaveVoiceRoom,
     requestStage,
+    lowerHand,
     leaveStageSeat,
     approveHandRaise,
     emitRoomWebRTCSignal,
     subscribeRoomWebRTCSignals,
   } = useApp();
 
-  const webViewRef = useRef<WebView>(null);
+  const bridgeRef = useRef<AudioBridgeHandle>(null);
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [audioReady, setAudioReady] = useState<boolean>(false);
+  const [micError, setMicError] = useState<string | null>(null);
+  const [peerStatus, setPeerStatus] = useState({ connected: 0, expected: 0 });
 
   const mySocketId = socketId ?? "";
+  const roomId = currentRoom?.id ?? null;
 
-  const isSpeaker = currentRoom?.activeSpeakers?.some(
-    (s) => s.id === mySocketId,
+  // Room the user is in, for the unmount cleanup (Android back, gestures).
+  const joinedRoomRef = useRef<string | null>(roomId);
+  joinedRoomRef.current = roomId;
+  useEffect(
+    () => () => {
+      if (joinedRoomRef.current) leaveVoiceRoom(joinedRoomRef.current);
+    },
+    [leaveVoiceRoom],
   );
-  const isListener = currentRoom?.listeners?.some((l) => l.id === mySocketId);
-  const isHost = currentRoom?.activeSpeakers?.[0]?.id === mySocketId;
-  const hasRaisedHand = currentRoom?.handRaises?.some(
-    (h) => h.id === mySocketId,
+
+  const speakers = currentRoom?.activeSpeakers ?? [];
+  const listeners = currentRoom?.listeners ?? [];
+  const handRaises = currentRoom?.handRaises ?? [];
+  const maxSpeakers = currentRoom?.maxSpeakers ?? DEFAULT_MAX_SPEAKERS;
+  const hostId = currentRoom?.hostId ?? speakers[0]?.id ?? null;
+
+  const isSpeaker = speakers.some((s) => s.id === mySocketId);
+  const isListener = listeners.some((l) => l.id === mySocketId);
+  const isHost = Boolean(mySocketId) && hostId === mySocketId;
+  const hasRaisedHand = handRaises.some((h) => h.id === mySocketId);
+  const stageFull = speakers.length >= maxSpeakers;
+  const raisedIds = useMemo(() => new Set(handRaises.map((h) => h.id)), [handRaises]);
+
+  const html = useMemo(
+    () => (roomId && mySocketId ? getRoomWebRtcHtml(roomId, mySocketId) : null),
+    [roomId, mySocketId],
   );
 
-  const forwardSignalToWebView = useCallback((payload: any) => {
-    const script = `
-      if (window.handleRoomSignal) {
-        window.handleRoomSignal(${JSON.stringify(payload)});
-      }
-      true;
-    `;
-    webViewRef.current?.injectJavaScript(script);
-  }, []);
+  useEffect(() => {
+    if (!roomId) return undefined;
+    return subscribeRoomWebRTCSignals((payload) => {
+      bridgeRef.current?.inject(`window.handleRoomSignal(${toScriptLiteral(payload)})`);
+    });
+  }, [roomId, subscribeRoomWebRTCSignals]);
+
+  // Keep the audio page in sync with who is on stage and who is in the room.
+  const speakerIds = speakers.map((s) => s.id).join(",");
+  const memberIds = [...speakers, ...listeners].map((p) => p.id).join(",");
+  useEffect(() => {
+    if (!html) return;
+    const state = {
+      speakers: speakerIds ? speakerIds.split(",") : [],
+      members: memberIds ? memberIds.split(",") : [],
+    };
+    bridgeRef.current?.inject(`window.updateRoom(${toScriptLiteral(state)})`);
+  }, [html, speakerIds, memberIds]);
 
   useEffect(() => {
-    if (!currentRoom?.id) return undefined;
-    return subscribeRoomWebRTCSignals(forwardSignalToWebView);
-  }, [currentRoom?.id, subscribeRoomWebRTCSignals, forwardSignalToWebView]);
+    if (!isSpeaker) {
+      setIsMuted(false);
+      setAudioReady(false);
+      return;
+    }
+    setupVoiceAudioSession({
+      routeThroughEarpiece: false,
+      deniedMessage: "Kürsüde konuşabilmek için mikrofon izni gerekiyor.",
+    }).catch((err) => console.warn("Room audio setup error:", err));
+  }, [isSpeaker]);
 
   useEffect(() => {
-    if (!currentRoom?.activeSpeakers || !mySocketId) return;
-    const speakersJson = JSON.stringify(currentRoom.activeSpeakers);
-    const script = `
-      if (window.updateSpeakers) {
-        window.updateSpeakers(${speakersJson});
-      }
-      true;
-    `;
-    webViewRef.current?.injectJavaScript(script);
-  }, [currentRoom?.activeSpeakers, mySocketId]);
-
-  useEffect(() => {
-    setupVoiceAudioSession({ routeThroughEarpiece: false }).catch((err) =>
-      console.error('Room audio setup error:', err)
-    );
-  }, []);
-
-  useEffect(() => {
-    const script = `if (window.setMuted) { window.setMuted(${isMuted}); } true;`;
-    webViewRef.current?.injectJavaScript(script);
+    bridgeRef.current?.inject(`window.setMuted(${isMuted ? "true" : "false"})`);
   }, [isMuted]);
 
   useEffect(() => {
-    if (roomError) {
-      Alert.alert("Oda Hatası", roomError, [
-        { text: "Tamam", onPress: () => navigation.goBack() },
-      ]);
-    }
+    if (!roomError) return;
+    joinedRoomRef.current = null;
+    showAlert("Oda Hatası", roomError, [
+      {
+        text: "Tamam",
+        onPress: () => {
+          if (navigation.canGoBack()) navigation.goBack();
+        },
+      },
+    ]);
   }, [roomError, navigation]);
 
-  const handleWebViewMessage = (event: WebViewMessageEvent) => {
-    try {
-      const data = JSON.parse(event.nativeEvent.data);
-      if (data.type === "room-webrtc-signal") {
-        emitRoomWebRTCSignal(data.roomId, data.targetId, data.signal);
-      } else if (data.type === "room-audio-ready") {
-        setAudioReady(true);
-      } else if (data.type === "room-error") {
-        console.error("Room WebRTC error:", data.message);
+  const handleBridgeMessage = useCallback(
+    (message: { type: string; [key: string]: any }) => {
+      switch (message.type) {
+        case "room-webrtc-signal":
+          emitRoomWebRTCSignal(message.roomId, message.targetId, message.signal);
+          break;
+        case "room-audio-ready":
+          setAudioReady(true);
+          setMicError(null);
+          break;
+        case "room-audio-stopped":
+          setAudioReady(false);
+          break;
+        case "room-peers":
+          setPeerStatus({ connected: message.connected ?? 0, expected: message.expected ?? 0 });
+          break;
+        case "room-error":
+          if (typeof message.message === "string" && message.message.startsWith("Mikrofon")) {
+            setMicError(message.message);
+          } else {
+            console.warn("Room WebRTC error:", message.message);
+          }
+          break;
       }
-    } catch (err) {
-      console.error("Room WebView message error:", err);
-    }
-  };
+    },
+    [emitRoomWebRTCSignal],
+  );
 
   const handleLeave = () => {
-    if (currentRoom) leaveVoiceRoom(currentRoom.id);
-    navigation.goBack();
+    if (roomId) leaveVoiceRoom(roomId);
+    joinedRoomRef.current = null;
+    if (navigation.canGoBack()) navigation.goBack();
   };
 
   const handleStageAction = () => {
-    if (!currentRoom) return;
-    if (isSpeaker) {
-      leaveStageSeat(currentRoom.id);
-      setIsMuted(false);
-    } else {
-      requestStage(currentRoom.id);
-    }
+    if (!roomId) return;
+    if (isSpeaker) leaveStageSeat(roomId);
+    else if (hasRaisedHand) lowerHand(roomId);
+    else requestStage(roomId);
   };
 
-  if (!currentRoom) {
+  if (!currentRoom || !html) {
     return (
       <ScreenWrapper edges={["top", "bottom", "left", "right"]}>
         <View style={styles.loadingContainer}>
           <ActivityIndicator size="large" color={Colors.primary} />
           <Text style={styles.loadingText}>Odaya bağlanılıyor...</Text>
+          <TouchableOpacity style={styles.loadingBackBtn} onPress={handleLeave}>
+            <Text style={styles.loadingBackText}>Vazgeç</Text>
+          </TouchableOpacity>
         </View>
       </ScreenWrapper>
     );
   }
 
-  const htmlContent = getRoomWebRtcHtml(currentRoom.id, mySocketId);
+  const audioLabel =
+    peerStatus.expected === 0
+      ? isSpeaker
+        ? "Dinleyiciler bağlanınca seni duyacak"
+        : "Kürsüde kimse yok"
+      : peerStatus.connected >= peerStatus.expected
+        ? `Ses bağlı · ${peerStatus.connected}/${peerStatus.expected}`
+        : `Ses bağlanıyor · ${peerStatus.connected}/${peerStatus.expected}`;
+  const audioOk = peerStatus.expected > 0 && peerStatus.connected >= peerStatus.expected;
+
+  let stageButtonLabel = "El Kaldır";
+  let stageButtonIcon: keyof typeof Ionicons.glyphMap = "hand-left";
+  if (hasRaisedHand) {
+    stageButtonLabel = "Elini İndir";
+    stageButtonIcon = "hand-left-outline";
+  } else if (speakers.length === 0) {
+    stageButtonLabel = "Kürsüye Çık";
+    stageButtonIcon = "mic";
+  }
 
   return (
-    <ScreenWrapper
-      edges={["top", "bottom", "left", "right"]}
-      style={styles.container}
-    >
-      <WebView
-        {...({
-          ref: webViewRef,
-          source: { html: htmlContent, baseUrl: "http://localhost" },
-          style: styles.hiddenWebView,
-          originWhitelist: ["*"],
-          allowsInlineMediaPlayback: true,
-          mediaPlaybackRequiresUserAction: false,
-          javaScriptEnabled: true,
-          onPermissionRequest: (event: any) => {
-            event.nativeEvent.request.grant(
-              event.nativeEvent.request.resources,
-            );
-          },
-          onMessage: handleWebViewMessage,
-        } as any)}
-      />
+    <ScreenWrapper edges={["top", "bottom", "left", "right"]} style={styles.container}>
+      <AudioBridge ref={bridgeRef} html={html} onMessage={handleBridgeMessage} />
 
       <View style={styles.topBar}>
         <TouchableOpacity style={styles.leaveBtn} onPress={handleLeave}>
@@ -224,6 +273,17 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
         </View>
       </View>
 
+      <View style={[styles.audioStatusPill, audioOk && styles.audioStatusPillOk]}>
+        <Ionicons
+          name={audioOk ? "volume-high" : "pulse"}
+          size={13}
+          color={audioOk ? Colors.success : Colors.textSecondary}
+        />
+        <Text style={[styles.audioStatusText, audioOk && styles.audioStatusTextOk]}>
+          {audioLabel}
+        </Text>
+      </View>
+
       <ScrollView
         style={styles.scrollArea}
         contentContainerStyle={styles.scrollContent}
@@ -233,38 +293,40 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
           <View style={styles.sectionHeader}>
             <Ionicons name="mic" size={16} color={Colors.primary} />
             <Text style={styles.sectionTitle}>
-              KÜRSÜ ({currentRoom.activeSpeakers.length}/8)
+              KÜRSÜ ({speakers.length}/{maxSpeakers})
             </Text>
             {audioReady && isSpeaker && (
               <View style={styles.audioLivePill}>
-                <AudioVisualizer
-                  isActive={!isMuted}
-                  color={Colors.success}
-                  barCount={4}
-                />
+                <AudioVisualizer isActive={!isMuted} color={Colors.success} barCount={4} />
               </View>
             )}
           </View>
 
           <View style={styles.speakersGrid}>
-            {currentRoom.activeSpeakers.map((speaker) => (
+            {speakers.map((speaker) => (
               <ParticipantAvatar
                 key={speaker.id}
                 participant={speaker}
                 isSpeaker
                 isMe={speaker.id === mySocketId}
+                isModerator={speaker.id === hostId}
               />
             ))}
-            {currentRoom.activeSpeakers.length === 0 && (
-              <Text style={styles.emptyStageText}>Kürsüde kimse yok</Text>
+            {speakers.length === 0 && (
+              <Text style={styles.emptyStageText}>
+                Kürsüde kimse yok — ilk konuşan sen ol!
+              </Text>
             )}
           </View>
         </View>
 
-        {isHost && currentRoom.handRaises.length > 0 && (
+        {isHost && handRaises.length > 0 && (
           <View style={styles.handRaiseSection}>
-            <Text style={styles.sectionTitle}>EL KALDIRANLAR</Text>
-            {currentRoom.handRaises.map((person) => (
+            <Text style={styles.sectionTitle}>
+              EL KALDIRANLAR ({handRaises.length})
+              {stageFull ? " · KÜRSÜ DOLU" : ""}
+            </Text>
+            {handRaises.map((person) => (
               <View key={person.id} style={styles.handRaiseRow}>
                 <Text style={styles.handRaiseEmoji}>{person.avatar}</Text>
                 <View style={styles.handRaiseInfo}>
@@ -272,11 +334,13 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
                   <Text style={styles.handRaiseProf}>{person.profession}</Text>
                 </View>
                 <TouchableOpacity
-                  style={styles.approveBtn}
+                  style={[styles.approveBtn, stageFull && styles.approveBtnDisabled]}
                   onPress={() => approveHandRaise(currentRoom.id, person.id)}
+                  disabled={stageFull}
+                  accessibilityLabel={`${person.name} kürsüye al`}
                 >
                   <Ionicons name="arrow-up-circle" size={18} color="#fff" />
-                  <Text style={styles.approveBtnText}>Al</Text>
+                  <Text style={styles.approveBtnText}>Kürsüye Al</Text>
                 </TouchableOpacity>
               </View>
             ))}
@@ -286,26 +350,31 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
         <View style={styles.listenersSection}>
           <View style={styles.sectionHeader}>
             <Ionicons name="ear" size={16} color={Colors.textSecondary} />
-            <Text style={styles.sectionTitle}>
-              DİNLEYİCİLER ({currentRoom.listenersCount})
-            </Text>
+            <Text style={styles.sectionTitle}>DİNLEYİCİLER ({currentRoom.listenersCount})</Text>
           </View>
           <View style={styles.listenersGrid}>
-            {currentRoom.listeners.map((listener) => (
+            {listeners.map((listener) => (
               <ParticipantAvatar
                 key={listener.id}
                 participant={listener}
                 isSpeaker={false}
                 isMe={listener.id === mySocketId}
+                handRaised={raisedIds.has(listener.id)}
                 size={56}
               />
             ))}
-            {currentRoom.listeners.length === 0 && (
+            {listeners.length === 0 && (
               <Text style={styles.emptyListenersText}>Henüz dinleyici yok</Text>
             )}
           </View>
         </View>
       </ScrollView>
+
+      {micError && isSpeaker && (
+        <Text style={styles.micErrorText}>
+          Mikrofonun açılamadı. Diğerlerini duyabilirsin ama onlar seni duyamaz.
+        </Text>
+      )}
 
       <View style={styles.bottomBar}>
         {isSpeaker ? (
@@ -313,6 +382,7 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
             <TouchableOpacity
               style={[styles.bottomBtn, isMuted && styles.bottomBtnActive]}
               onPress={() => setIsMuted(!isMuted)}
+              accessibilityLabel={isMuted ? "Mikrofonu aç" : "Mikrofonu kapat"}
             >
               <Ionicons
                 name={isMuted ? "mic-off" : "mic"}
@@ -320,41 +390,33 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
                 color={isMuted ? Colors.accent : Colors.text}
               />
             </TouchableOpacity>
-            <TouchableOpacity
-              style={styles.stageDownBtn}
-              onPress={handleStageAction}
-            >
-              <Ionicons
-                name="arrow-down-circle"
-                size={20}
-                color={Colors.warning}
-              />
+            <TouchableOpacity style={styles.stageDownBtn} onPress={handleStageAction}>
+              <Ionicons name="arrow-down-circle" size={20} color={Colors.warning} />
               <Text style={styles.stageDownText}>Kürsüden İn</Text>
             </TouchableOpacity>
           </>
         ) : (
           <TouchableOpacity
-            style={[
-              styles.raiseHandBtn,
-              hasRaisedHand && styles.raiseHandBtnWaiting,
-            ]}
+            style={[styles.raiseHandBtn, hasRaisedHand && styles.raiseHandBtnWaiting]}
             onPress={handleStageAction}
-            disabled={hasRaisedHand}
+            disabled={!isListener}
           >
-            <Ionicons
-              name={hasRaisedHand ? "hourglass" : "hand-left"}
-              size={22}
-              color="#fff"
-            />
-            <Text style={styles.raiseHandText}>
-              {hasRaisedHand ? "Onay Bekleniyor..." : "El Kaldır & Konuş"}
-            </Text>
+            <Ionicons name={stageButtonIcon} size={22} color="#fff" />
+            <Text style={styles.raiseHandText}>{stageButtonLabel}</Text>
           </TouchableOpacity>
         )}
 
         <View style={styles.roleBadge}>
           <Text style={styles.roleText}>
-            {isSpeaker ? "🎙️ Konuşmacı" : isListener ? "👂 Dinleyici" : "..."}
+            {isSpeaker
+              ? isHost
+                ? "⭐ Moderatör"
+                : "🎙️ Konuşmacı"
+              : hasRaisedHand
+                ? "✋ Sıra bekliyor"
+                : isListener
+                  ? "👂 Dinleyici"
+                  : "..."}
           </Text>
         </View>
       </View>
@@ -366,12 +428,6 @@ const styles = StyleSheet.create({
   container: {
     paddingHorizontal: Spacing.lg,
   },
-  hiddenWebView: {
-    width: 0,
-    height: 0,
-    position: "absolute",
-    opacity: 0,
-  },
   loadingContainer: {
     flex: 1,
     alignItems: "center",
@@ -380,10 +436,65 @@ const styles = StyleSheet.create({
   loadingText: {
     color: Colors.primary,
     fontWeight: "600",
+    marginTop: Spacing.md,
+  },
+  loadingBackBtn: {
+    marginTop: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    paddingVertical: Spacing.sm,
+    borderRadius: 14,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  loadingBackText: {
+    color: Colors.textSecondary,
+    fontWeight: "700",
+  },
+  audioStatusPill: {
+    flexDirection: "row",
+    alignItems: "center",
+    alignSelf: "flex-start",
+    gap: 6,
+    backgroundColor: Colors.surface,
+    borderRadius: 14,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    marginBottom: Spacing.md,
+  },
+  audioStatusPillOk: {
+    borderColor: "rgba(16, 185, 129, 0.35)",
+    backgroundColor: "rgba(16, 185, 129, 0.08)",
+  },
+  audioStatusText: {
+    color: Colors.textSecondary,
+    fontSize: 11,
+    fontWeight: "600",
+  },
+  audioStatusTextOk: {
+    color: Colors.success,
+  },
+  handBadge: {
+    backgroundColor: Colors.warning,
+  },
+  handBadgeText: {
+    fontSize: 9,
+  },
+  approveBtnDisabled: {
+    opacity: 0.4,
+  },
+  micErrorText: {
+    color: Colors.warning,
+    fontSize: 12,
+    fontWeight: "600",
+    textAlign: "center",
+    marginBottom: Spacing.sm,
   },
   topBar: {
     flexDirection: "row",
     alignItems: "flex-start",
+    marginTop: Spacing.sm,
     marginBottom: Spacing.md,
     gap: Spacing.sm,
   },
