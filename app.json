@@ -1,0 +1,44 @@
+{
+  "expo": {
+    "name": "Dialoq",
+    "slug": "dialoq",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "dark",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.dialoq.app",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Bu uygulama sesli eşleşme aramaları gerçekleştirebilmeniz için mikrofona erişim gerektirir."
+      }
+    },
+    "android": {
+      "package": "com.dialoq.app",
+      "adaptiveIcon": {
+        "backgroundColor": "#090A10",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "permissions": [
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS"
+      ],
+      "blockedPermissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "name": "Dialoq",
+      "backgroundColor": "#090A10",
+      "themeColor": "#8B5CF6"
+    },
+    "plugins": [
+      "expo-audio",
+      "expo-status-bar"
+    ],
+    "backgroundColor": "#090A10"
+  }
+}
