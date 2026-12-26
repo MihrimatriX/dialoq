@@ -31,7 +31,7 @@ const PROFESSIONS: ProfessionOption[] = [
 ];
 
 export default function ProfileScreen() {
-  const { user, updateProfile, friends, removeFriend } = useApp();
+  const { user, updateProfile, friends, removeFriend, blockedUsers, unblockUser } = useApp();
 
   const [name, setName] = useState<string>(user.name);
   const [selectedProf, setSelectedProf] = useState<string>(user.profession);
@@ -90,12 +90,11 @@ export default function ProfileScreen() {
         <Text style={styles.friendProf}>{item.profession}</Text>
       </View>
       <TouchableOpacity
-        style={styles.chatBtn}
-        onPress={() =>
-          showAlert("Mesaj Gönder", `${item.name} ile sohbet yakında aktif olacak!`)
-        }
+        style={styles.removeBtn}
+        onPress={() => confirmRemoveFriend(item)}
+        accessibilityLabel={`${item.name} bağlantısını kaldır`}
       >
-        <Ionicons name="chatbubble-outline" size={18} color={Colors.primary} />
+        <Ionicons name="person-remove-outline" size={18} color={Colors.textSecondary} />
       </TouchableOpacity>
     </TouchableOpacity>
   );
@@ -245,7 +244,6 @@ export default function ProfileScreen() {
           {friends.length > 0 ? (
             <View style={styles.friendsList}>
               {friends.map(renderFriendItem)}
-              <Text style={styles.friendHint}>Kaldırmak için bağlantıya basılı tut</Text>
             </View>
           ) : (
             <View style={styles.emptyFriendsCard}>
@@ -261,6 +259,31 @@ export default function ProfileScreen() {
             </View>
           )}
         </View>
+
+        {blockedUsers.length > 0 && (
+          <View style={[styles.connectionsSection, styles.blockedSection]}>
+            <Text style={styles.connectionsTitle}>ENGELLENENLER ({blockedUsers.length})</Text>
+            <View style={styles.friendsList}>
+              {blockedUsers.map((blocked) => (
+                <View key={blocked.id} style={styles.friendCard}>
+                  <View style={styles.friendAvatar}>
+                    <Text style={styles.friendEmoji}>{blocked.avatar}</Text>
+                  </View>
+                  <View style={styles.friendDetails}>
+                    <Text style={styles.friendName}>{blocked.name}</Text>
+                  </View>
+                  <TouchableOpacity
+                    style={styles.unblockBtn}
+                    onPress={() => unblockUser(blocked.id)}
+                    accessibilityLabel={`${blocked.name} engelini kaldır`}
+                  >
+                    <Text style={styles.unblockBtnText}>Engeli Kaldır</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </View>
+          </View>
+        )}
       </ScrollView>
     </ScreenWrapper>
   );
@@ -273,12 +296,6 @@ const styles = StyleSheet.create({
   },
   scrollContent: {
     paddingBottom: Spacing.xl,
-  },
-  friendHint: {
-    color: Colors.textMuted,
-    fontSize: 11,
-    textAlign: "center",
-    marginTop: Spacing.xs,
   },
   header: {
     marginTop: Spacing.sm,
@@ -524,7 +541,22 @@ const styles = StyleSheet.create({
     color: Colors.textSecondary,
     fontSize: 12,
   },
-  chatBtn: {
+  blockedSection: {
+    marginTop: Spacing.xl,
+  },
+  unblockBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: Colors.border,
+  },
+  unblockBtnText: {
+    color: Colors.textSecondary,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  removeBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,

@@ -1,9 +1,23 @@
+import { appendFile } from "fs";
 import { createDialoqServer } from "./server";
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || "0.0.0.0";
 
-const server = createDialoqServer();
+const REPORTS_FILE = process.env.REPORTS_FILE || "reports.jsonl";
+const CORS_ORIGIN = (process.env.CORS_ORIGIN ?? "")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
+
+const server = createDialoqServer({
+  corsOrigin: CORS_ORIGIN.length > 0 ? CORS_ORIGIN : "*",
+  onReport: (report) => {
+    appendFile(REPORTS_FILE, `${JSON.stringify(report)}\n`, (err) => {
+      if (err) console.error("Report could not be saved:", err);
+    });
+  },
+});
 
 server
   .listen(PORT, HOST)

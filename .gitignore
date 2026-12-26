@@ -41,6 +41,9 @@ yarn-error.*
 /ios
 /android
 
+# user reports written by the backend
+reports.jsonl
+
 # E2E
 e2e/.web-build/
 test-results/

@@ -12,12 +12,13 @@ import { Platform } from "react-native";
 import io, { Socket } from "socket.io-client";
 import Constants from "expo-constants";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { User, Friend, CallState, ProposalData, VoiceRoom } from "../types";
+import { User, Friend, BlockedUser, CallState, ProposalData, VoiceRoom } from "../types";
 
 const STORAGE_KEYS = {
   user: "dialoq:user",
   isOnboarded: "dialoq:isOnboarded",
   friends: "dialoq:friends",
+  blocked: "dialoq:blocked",
 } as const;
 
 const LEGACY_STORAGE_KEYS = {
@@ -67,6 +68,7 @@ interface AppContextType {
   isOnboarded: boolean;
   isHydrated: boolean;
   friends: Friend[];
+  blockedUsers: BlockedUser[];
   socketId: string | null;
   socketConnected: boolean;
   proposalData: ProposalData | null;
@@ -82,6 +84,9 @@ interface AppContextType {
   completeOnboarding: (profileData: User) => void;
   updateProfile: (profileData: User) => void;
   removeFriend: (friend: Friend) => void;
+  /** Reports the call partner to the server, blocks them and hangs up. */
+  reportAndBlockPartner: (callRoomId: string, partner: User) => void;
+  unblockUser: (id: string) => void;
   clearMatchRejection: () => void;
   resetCallState: () => void;
   joinMatchQueue: (filterName: string) => void;
@@ -103,6 +108,8 @@ interface AppContextType {
   lowerHand: (roomId: string) => void;
   leaveStageSeat: (roomId: string) => void;
   approveHandRaise: (roomId: string, targetId: string) => void;
+  removeFromStage: (roomId: string, targetId: string) => void;
+  removeFromRoom: (roomId: string, targetId: string) => void;
   emitRoomWebRTCSignal: (roomId: string, targetId: string, signal: any) => void;
   subscribeRoomWebRTCSignals: (callback: SignalListener) => () => void;
 }
@@ -136,6 +143,9 @@ export const SOCKET_SERVER_URL = getSocketServerUrl();
 console.log("Connecting to Socket Server at:", SOCKET_SERVER_URL);
 
 const ROOM_JOIN_TIMEOUT_MS = 12_000;
+
+export const OFFLINE_MESSAGE =
+  "Sunucuya bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.";
 
 const createLocalId = () =>
   `u-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
@@ -197,6 +207,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const [isOnboarded, setIsOnboarded] = useState<boolean>(false);
   const [isHydrated, setIsHydrated] = useState<boolean>(false);
   const [friends, setFriends] = useState<Friend[]>([]);
+  const [blockedUsers, setBlockedUsers] = useState<BlockedUser[]>([]);
 
   const [socketId, setSocketId] = useState<string | null>(null);
   const [socketConnected, setSocketConnected] = useState<boolean>(false);
@@ -217,6 +228,8 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   // Latest values for socket handlers, which are registered once per connection.
   const userRef = useRef(user);
   userRef.current = user;
+  const blockedUsersRef = useRef(blockedUsers);
+  blockedUsersRef.current = blockedUsers;
   const callStateRef = useRef(callState);
   callStateRef.current = callState;
   const proposalRef = useRef(proposalData);
@@ -224,6 +237,14 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const currentRoomIdRef = useRef<string | null>(null);
   /** Filter of the active queue search, so it can be resumed after a reconnect. */
   const queueFilterRef = useRef<string | null>(null);
+
+  const emitJoinQueue = useCallback((filter: string) => {
+    socketRef.current?.emit("joinQueue", {
+      user: userRef.current,
+      filter,
+      blockedIds: blockedUsersRef.current.map((b) => b.id),
+    });
+  }, []);
 
   const addFriend = useCallback((friend: User | null | undefined) => {
     if (!friend?.name) return;
@@ -241,10 +262,11 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   useEffect(() => {
     async function hydrate() {
       try {
-        let [userJson, onboarded, friendsJson] = await Promise.all([
+        let [userJson, onboarded, friendsJson, blockedJson] = await Promise.all([
           AsyncStorage.getItem(STORAGE_KEYS.user),
           AsyncStorage.getItem(STORAGE_KEYS.isOnboarded),
           AsyncStorage.getItem(STORAGE_KEYS.friends),
+          AsyncStorage.getItem(STORAGE_KEYS.blocked),
         ]);
         if (!userJson) {
           userJson = await AsyncStorage.getItem(LEGACY_STORAGE_KEYS.user);
@@ -263,6 +285,10 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
         const storedFriends = parseJson<Friend[]>(friendsJson, []);
         if (Array.isArray(storedFriends)) {
           setFriends(storedFriends.filter((f) => f && typeof f.name === "string"));
+        }
+        const storedBlocked = parseJson<BlockedUser[]>(blockedJson, []);
+        if (Array.isArray(storedBlocked)) {
+          setBlockedUsers(storedBlocked.filter((b) => b && typeof b.id === "string"));
         }
       } catch (err) {
         console.warn("Storage hydrate failed:", err);
@@ -291,6 +317,11 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   }, [friends, isHydrated]);
 
   useEffect(() => {
+    if (!isHydrated) return;
+    AsyncStorage.setItem(STORAGE_KEYS.blocked, JSON.stringify(blockedUsers)).catch(() => {});
+  }, [blockedUsers, isHydrated]);
+
+  useEffect(() => {
     if (!isOnboarded || !isHydrated) return undefined;
 
     const socketClient = io(SOCKET_SERVER_URL, {
@@ -311,12 +342,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
 
       // The server forgets everything about a socket when it drops, so
       // resume whatever the user was doing.
-      if (queueFilterRef.current) {
-        socketClient.emit("joinQueue", {
-          user: userRef.current,
-          filter: queueFilterRef.current,
-        });
-      }
+      if (queueFilterRef.current) emitJoinQueue(queueFilterRef.current);
       if (currentRoomIdRef.current) {
         socketClient.emit("joinVoiceRoom", {
           roomId: currentRoomIdRef.current,
@@ -436,9 +462,18 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       setVoiceRooms((prev) => prev.map((r) => (r.id === room.id ? room : r)));
     });
 
-    socketClient.on("voiceRoomError", ({ message }: { message: string }) => {
-      setRoomError(message || "Oda hatası");
-    });
+    socketClient.on(
+      "voiceRoomError",
+      ({ message, roomId }: { message: string; roomId?: string }) => {
+        // The room is closed or the moderator removed us: drop it right away so
+        // the audio stops and the next reconnect does not try to rejoin.
+        if (roomId && roomId === currentRoomIdRef.current) {
+          currentRoomIdRef.current = null;
+          setCurrentRoom(null);
+        }
+        setRoomError(message || "Oda hatası");
+      },
+    );
 
     return () => {
       socketClient.removeAllListeners();
@@ -447,7 +482,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       setSocketId(null);
       setSocketConnected(false);
     };
-  }, [isOnboarded, isHydrated, addFriend]);
+  }, [isOnboarded, isHydrated, addFriend, emitJoinQueue]);
 
   // --- Profile -----------------------------------------------------------------
 
@@ -465,6 +500,10 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
     setFriends((prev) => prev.filter((f) => friendKey(f) !== key));
   }, []);
 
+  const unblockUser = useCallback((id: string) => {
+    setBlockedUsers((prev) => prev.filter((b) => b.id !== id));
+  }, []);
+
   // --- Matchmaking -------------------------------------------------------------
 
   const clearMatchRejection = useCallback(() => setMatchRejection(null), []);
@@ -479,8 +518,8 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
     setMatchData(null);
     setProposalData(null);
     setMatchRejection(null);
-    socketRef.current?.emit("joinQueue", { user: userRef.current, filter: filterName });
-  }, []);
+    emitJoinQueue(filterName);
+  }, [emitJoinQueue]);
 
   const leaveMatchQueue = useCallback(() => {
     queueFilterRef.current = null;
@@ -520,6 +559,20 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
     [],
   );
 
+  const reportAndBlockPartner = useCallback(
+    (callRoomId: string, partner: User) => {
+      socketRef.current?.emit("reportUser", { callRoomId });
+      const { id, name, avatar } = partner;
+      if (id) {
+        setBlockedUsers((prev) => [...prev.filter((b) => b.id !== id), { id, name, avatar }]);
+      }
+      removeFriend(partner);
+      // The call may already be over by the time the user confirms.
+      if (callStateRef.current.callRoomId === callRoomId) endMatchCall(callRoomId);
+    },
+    [endMatchCall, removeFriend],
+  );
+
   const toggleMuteState = useCallback((callRoomId: string, isMutedVal: boolean) => {
     setCallState((prev) => ({ ...prev, isMuted: isMutedVal }));
     socketRef.current?.emit("toggleMute", { callRoomId, isMuted: isMutedVal });
@@ -557,9 +610,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const createVoiceRoom = useCallback(
     async (title: string, topic: string, topicEmoji: string): Promise<VoiceRoom> => {
       const sock = socketRef.current;
-      if (!sock?.connected) {
-        throw new Error("Sunucuya bağlanılamadı. Backend çalışıyor mu?");
-      }
+      if (!sock?.connected) throw new Error(OFFLINE_MESSAGE);
       setRoomError(null);
       const joined = waitForVoiceRoomEvent(sock);
       sock.emit("createVoiceRoom", { title, topic, topicEmoji, user: userRef.current });
@@ -570,9 +621,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
 
   const joinVoiceRoom = useCallback(async (roomId: string): Promise<VoiceRoom> => {
     const sock = socketRef.current;
-    if (!sock?.connected) {
-      throw new Error("Sunucuya bağlanılamadı. Backend çalışıyor mu?");
-    }
+    if (!sock?.connected) throw new Error(OFFLINE_MESSAGE);
     setRoomError(null);
     const joined = waitForVoiceRoomEvent(sock, (room) => room.id === roomId);
     sock.emit("joinVoiceRoom", { roomId, user: userRef.current });
@@ -602,6 +651,14 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
     socketRef.current?.emit("approveHandRaise", { roomId, targetId });
   }, []);
 
+  const removeFromStage = useCallback((roomId: string, targetId: string) => {
+    socketRef.current?.emit("removeFromStage", { roomId, targetId });
+  }, []);
+
+  const removeFromRoom = useCallback((roomId: string, targetId: string) => {
+    socketRef.current?.emit("removeFromRoom", { roomId, targetId });
+  }, []);
+
   const emitRoomWebRTCSignal = useCallback((roomId: string, targetId: string, signal: any) => {
     socketRef.current?.emit("room-webrtc-signal", { roomId, targetId, signal });
   }, []);
@@ -619,6 +676,7 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       isOnboarded,
       isHydrated,
       friends,
+      blockedUsers,
       socketId,
       socketConnected,
       proposalData,
@@ -634,6 +692,8 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       completeOnboarding,
       updateProfile,
       removeFriend,
+      reportAndBlockPartner,
+      unblockUser,
       clearMatchRejection,
       resetCallState,
       joinMatchQueue,
@@ -655,6 +715,8 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       lowerHand,
       leaveStageSeat,
       approveHandRaise,
+      removeFromStage,
+      removeFromRoom,
       emitRoomWebRTCSignal,
       subscribeRoomWebRTCSignals,
     }),
@@ -663,6 +725,9 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       isOnboarded,
       isHydrated,
       friends,
+      blockedUsers,
+      reportAndBlockPartner,
+      unblockUser,
       socketId,
       socketConnected,
       proposalData,
@@ -697,6 +762,8 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       lowerHand,
       leaveStageSeat,
       approveHandRaise,
+      removeFromStage,
+      removeFromRoom,
       emitRoomWebRTCSignal,
       subscribeRoomWebRTCSignals,
     ],

@@ -44,6 +44,7 @@ export default function CallScreen({ navigation }: CallScreenProps) {
     extendMatchCall,
     sendFriendRequest,
     toggleMuteState,
+    reportAndBlockPartner,
     setCallState,
     emitWebRTCSignal,
     subscribeWebRTCSignals,
@@ -182,6 +183,25 @@ export default function CallScreen({ navigation }: CallScreenProps) {
     if (navigation.canGoBack()) navigation.goBack();
   };
 
+  const handleReport = () => {
+    if (!partner || !callRoomId) return;
+    showAlert(
+      "Şikayet Et ve Engelle",
+      `${partner.name} şikayet edilip engellensin mi? Görüşme sonlanır ve bir daha eşleşmezsiniz.`,
+      [
+        { text: "Vazgeç", style: "cancel" },
+        {
+          text: "Şikayet Et",
+          style: "destructive",
+          onPress: () => {
+            reportAndBlockPartner(callRoomId, partner);
+            if (navigation.isFocused() && navigation.canGoBack()) navigation.goBack();
+          },
+        },
+      ],
+    );
+  };
+
   if (!partner || !callRoomId || !html) {
     return (
       <ScreenWrapper edges={["top", "bottom", "left", "right"]}>
@@ -218,7 +238,13 @@ export default function CallScreen({ navigation }: CallScreenProps) {
           <Ionicons name="close" size={24} color={Colors.text} />
         </TouchableOpacity>
         <Text style={styles.callType}>Bire Bir Eşleşme</Text>
-        <View style={styles.headerRightSpacer} />
+        <TouchableOpacity
+          style={styles.backBtn}
+          onPress={handleReport}
+          accessibilityLabel="Şikayet et ve engelle"
+        >
+          <Ionicons name="flag-outline" size={20} color={Colors.textSecondary} />
+        </TouchableOpacity>
       </View>
 
       <View style={styles.profileSection}>
@@ -400,9 +426,6 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: Colors.textSecondary,
     letterSpacing: 1,
-  },
-  headerRightSpacer: {
-    width: 44,
   },
   profileSection: {
     alignItems: "center",

@@ -259,7 +259,7 @@
       <div class="card"><div class="ico">⚡</div><h3>Hızlı eşleş</h3><p>Meslek filtresiyle kuyruğa gir. İki tarafın filtresi de uyuşunca eşleşme önerisi gelir. Reddettiğin kişiyle bir süre tekrar eşleşmezsin.</p></div>
       <div class="card"><div class="ico">✅</div><h3>Karşılıklı onay</h3><p>10 saniyelik geri sayım. Karşı taraf kabul ettiği anda bunu görürsün, ikiniz de onaylayınca görüşme başlar.</p></div>
       <div class="card"><div class="ico">🎧</div><h3>Sesli görüşme</h3><p>WebRTC ile doğrudan cihazdan cihaza ses. 45 saniye süre, <strong>+30 sn</strong> uzatma, mikrofon ve hoparlör kontrolü.</p></div>
-      <div class="card"><div class="ico">🤝</div><h3>Arkadaş ekle</h3><p>Görüşmede iki taraf da isterse arkadaş olursunuz. Liste cihazında saklanır, basılı tutarak silinir.</p></div>
+      <div class="card"><div class="ico">🤝</div><h3>Arkadaş ekle</h3><p>Görüşmede iki taraf da isterse arkadaş olursunuz. Liste cihazında saklanır, profilinden silebilirsin.</p></div>
       <div class="card"><div class="ico">🎙️</div><h3>Ses odaları</h3><p>Hazır odalar ya da kendi odan. 8 kişilik kürsü, dinleyiciler, el kaldırma ve moderatör onayı.</p></div>
       <div class="card"><div class="ico">🔁</div><h3>Kopmalara dayanıklı</h3><p>Bağlantı giderse uygulama kendiliğinden yeniden bağlanır, kuyruk araması ve oda üyeliği kaldığı yerden sürer.</p></div>
     </div>
@@ -299,6 +299,7 @@
         <ul class="check">
           <li><strong>Herkes dinleyici olarak başlar.</strong> Mikrofon yalnızca kürsüye çıkınca açılır.</li>
           <li><strong>Boş kürsüde ilk çıkan moderatör olur.</strong> Sonrakiler el kaldırır, moderatör "Kürsüye Al" ile onaylar.</li>
+          <li><strong>Moderatör düzeni sağlar.</strong> Konuşmacıyı kürsüden indirebilir, rahatsız eden kişiyi odadan çıkarabilir.</li>
           <li><strong>Moderatör ayrılırsa</strong> sıradaki konuşmacı moderatörlüğü devralır.</li>
           <li><strong>Kullanıcı odaları boşalınca kapanır,</strong> hazır odalar her zaman açık kalır.</li>
         </ul>
@@ -354,7 +355,7 @@
     </div>
 
     <div class="stack">
-      <div class="card"><h3>Mobil uygulama</h3><p>Expo SDK 56, React Native 0.85, React Navigation 7. Tüm bağlantı ve görüşme durumu tek bir <code>AppContext</code>'te yönetilir.</p></div>
+      <div class="card"><h3>Mobil uygulama</h3><p>Expo SDK 58, React Native 0.88, React Navigation 7. Tüm bağlantı ve görüşme durumu tek bir <code>AppContext</code>'te yönetilir.</p></div>
       <div class="card"><h3>Ses motoru</h3><p>React Native'de yerleşik WebRTC olmadığı için ses, görünmez bir WebView içinde tarayıcının WebRTC'siyle çalışır. Web'de aynı sayfa bir <code>iframe</code>'de açılır.</p></div>
       <div class="card"><h3>Sunucu</h3><p>Express + Socket.IO, durum bellekte. Gelen her mesaj doğrulanır, olaylar yalnızca o görüşmenin ya da odanın üyelerinden kabul edilir.</p></div>
       <div class="card"><h3>Ses odası topolojisi</h3><p>Konuşmacılar arasında tam örgü (mesh), dinleyicilerden konuşmacılara yalnızca alıcı bağlantı. Teklifi kimin göndereceği her çift için sabittir, çakışma olmaz.</p></div>
@@ -366,7 +367,7 @@
   <div class="wrap">
     <span class="eyebrow">Kendin dene</span>
     <h2>Üç komutla ayağa kaldır.</h2>
-    <p class="lead">Node.js 18+ ve telefonda <a href="https://expo.dev/go">Expo Go</a> yeterli. Telefon ve bilgisayar aynı Wi-Fi ağında olmalı.</p>
+    <p class="lead">Node.js 22.13+ ve telefonda <a href="https://expo.dev/go">Expo Go</a> yeterli. Telefon ve bilgisayar aynı Wi-Fi ağında olmalı.</p>
     <div class="term">
       <div class="term-bar"><i></i><i></i><i></i></div>
 <pre><span class="c"># 1. Bağımlılıkları yükle</span>

@@ -20,7 +20,7 @@ import { BottomTabNavigationProp } from "@react-navigation/bottom-tabs";
 import { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Colors, Spacing, Typography } from "../theme/colors";
-import { useApp, Topic } from "../context/AppContext";
+import { OFFLINE_MESSAGE, useApp, Topic } from "../context/AppContext";
 import ScreenWrapper from "../components/ScreenWrapper";
 import { showAlert } from "../utils/alert";
 import { RootStackParamList, TabParamList } from "../navigation/AppNavigator";
@@ -78,10 +78,7 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
 
   const handleCreateRoom = async () => {
     if (!socketConnected) {
-      showAlert(
-        "Bağlantı Yok",
-        "Sunucuya bağlanılamadı. Backend çalışıyor mu?",
-      );
+      showAlert("Bağlantı Yok", OFFLINE_MESSAGE);
       return;
     }
     const title = roomTitle.trim() || `${user.name}'in Odası`;
@@ -100,10 +97,7 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
 
   const handleJoinRoom = async (roomId: string) => {
     if (!socketConnected) {
-      showAlert(
-        "Bağlantı Yok",
-        "Sunucuya bağlanılamadı. Backend çalışıyor mu?",
-      );
+      showAlert("Bağlantı Yok", OFFLINE_MESSAGE);
       return;
     }
     setJoiningRoomId(roomId);
@@ -200,7 +194,7 @@ export default function RoomsListScreen({ navigation }: RoomsListScreenProps) {
           </Text>
           <Text style={[Typography.h2, styles.headerTitle]}>Sesli Odalar</Text>
           <Text style={styles.headerSubtitle}>
-            Clubhouse tarzı odalara katıl veya kendi odanı aç
+            Canlı odalara katıl veya kendi odanı aç
           </Text>
         </View>
       </View>
