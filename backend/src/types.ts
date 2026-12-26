@@ -11,6 +11,8 @@ export interface QueueEntry {
   socketId: string;
   user: BackendUser;
   filter: string;
+  /** User ids this person blocked; never matched with them. */
+  blockedIds: Set<string>;
   joinedAt: number;
 }
 
@@ -51,6 +53,8 @@ export interface VoiceRoom {
   listeners: Participant[];
   /** Socket ids of listeners waiting to be invited on stage, oldest first. */
   handRaises: string[];
+  /** People the moderator removed; they can come back once the room has emptied. */
+  bannedIds: Set<string>;
   /** Seed rooms stay open even when empty. */
   persistent: boolean;
   createdAt: number;
@@ -59,7 +63,16 @@ export interface VoiceRoom {
 export interface SocketData {
   proposalId?: string;
   callId?: string;
+  /** Latest call whose partner can still be reported (once). */
+  reportableCall?: { id: string; me: Participant; partner: Participant };
   voiceRoomId?: string;
+}
+
+export interface UserReport {
+  at: string;
+  callId: string;
+  reporter: BackendUser;
+  reported: BackendUser;
 }
 
 export interface Topic {

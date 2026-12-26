@@ -11,6 +11,7 @@ export const LIMITS = {
   roomTopic: 30,
   roomEmoji: 8,
   socketId: 64,
+  blockedIds: 500,
 } as const;
 
 export type Payload = Record<string, unknown>;
@@ -51,6 +52,21 @@ export function sanitizeUser(raw: unknown): BackendUser | null {
 /** WebRTC signals are opaque to the server, but must at least be objects with a type. */
 export function isValidSignal(value: unknown): value is Payload {
   return isPlainObject(value) && typeof value.type === "string";
+}
+
+/** Reads up to `maxItems` non-empty strings; anything that is not a list becomes []. */
+export function getStringList(
+  payload: Payload,
+  key: string,
+  maxItems: number,
+  maxLength: number,
+): string[] {
+  const value = payload[key];
+  if (!Array.isArray(value)) return [];
+  return value
+    .slice(0, maxItems)
+    .map((item) => cleanString(item, maxLength))
+    .filter(Boolean);
 }
 
 export function getString(payload: Payload, key: string, max: number): string {

@@ -28,7 +28,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: "node -r ts-node/register/transpile-only src/index.ts",
+      command: "node --import tsx src/index.ts",
       cwd: "backend",
       env: { PORT: String(BACKEND_PORT), HOST: "127.0.0.1" },
       url: `${BACKEND_URL}/status`,

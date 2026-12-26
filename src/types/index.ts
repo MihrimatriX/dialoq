@@ -11,6 +11,12 @@ export interface Friend extends User {
   addedAt?: number;
 }
 
+export interface BlockedUser {
+  id: string;
+  name: string;
+  avatar: string;
+}
+
 export type CallEndReason = "self" | "partnerLeft" | "timeout" | "connectionLost" | "failed";
 
 export interface CallState {

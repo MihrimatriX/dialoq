@@ -14,7 +14,7 @@ import {
  */
 const AudioBridge = forwardRef<AudioBridgeHandle, AudioBridgeProps>(
   function AudioBridge({ html, onMessage }, ref) {
-    const webViewRef = useRef<WebView>(null);
+    const webViewRef = useRef<WebView<{}>>(null);
     const readyRef = useRef(false);
     const queueRef = useRef<string[]>([]);
     const onMessageRef = useRef(onMessage);

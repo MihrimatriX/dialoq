@@ -6,6 +6,7 @@ import {
   TouchableOpacity,
   ScrollView,
   ActivityIndicator,
+  Modal,
 } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { Colors, Spacing, Typography } from "../theme/colors";
@@ -32,6 +33,8 @@ interface ParticipantAvatarProps {
   isModerator?: boolean;
   handRaised?: boolean;
   size?: number;
+  /** Set only for people the moderator can manage. */
+  onPress?: () => void;
 }
 
 function ParticipantAvatar({
@@ -41,9 +44,15 @@ function ParticipantAvatar({
   isModerator = false,
   handRaised = false,
   size = 72,
+  onPress,
 }: ParticipantAvatarProps) {
   return (
-    <View style={styles.participantItem}>
+    <TouchableOpacity
+      style={styles.participantItem}
+      onPress={onPress}
+      disabled={!onPress}
+      accessibilityLabel={onPress ? `${participant.name} kişisini yönet` : undefined}
+    >
       <View
         style={[
           styles.participantAvatar,
@@ -72,7 +81,7 @@ function ParticipantAvatar({
       <Text style={styles.participantProf} numberOfLines={1}>
         {isModerator ? "Moderatör" : participant.profession}
       </Text>
-    </View>
+    </TouchableOpacity>
   );
 }
 
@@ -86,6 +95,8 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
     lowerHand,
     leaveStageSeat,
     approveHandRaise,
+    removeFromStage,
+    removeFromRoom,
     emitRoomWebRTCSignal,
     subscribeRoomWebRTCSignals,
   } = useApp();
@@ -95,6 +106,7 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
   const [audioReady, setAudioReady] = useState<boolean>(false);
   const [micError, setMicError] = useState<string | null>(null);
   const [peerStatus, setPeerStatus] = useState({ connected: 0, expected: 0 });
+  const [managedId, setManagedId] = useState<string | null>(null);
 
   const mySocketId = socketId ?? "";
   const roomId = currentRoom?.id ?? null;
@@ -120,6 +132,14 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
   const isHost = Boolean(mySocketId) && hostId === mySocketId;
   const hasRaisedHand = handRaises.some((h) => h.id === mySocketId);
   const stageFull = speakers.length >= maxSpeakers;
+  // Looked up live, so the sheet closes by itself if the person leaves or the
+  // moderator role moves on.
+  const managed = isHost
+    ? [...speakers, ...listeners].find((p) => p.id === managedId && p.id !== mySocketId)
+    : undefined;
+  const managedIsSpeaker = speakers.some((s) => s.id === managed?.id);
+  const manage = (id: string) =>
+    isHost && id !== mySocketId ? () => setManagedId(id) : undefined;
   const raisedIds = useMemo(() => new Set(handRaises.map((h) => h.id)), [handRaises]);
 
   const html = useMemo(
@@ -165,7 +185,7 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
   useEffect(() => {
     if (!roomError) return;
     joinedRoomRef.current = null;
-    showAlert("Oda Hatası", roomError, [
+    showAlert("Odadan Ayrıldın", roomError, [
       {
         text: "Tamam",
         onPress: () => {
@@ -310,6 +330,7 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
                 isSpeaker
                 isMe={speaker.id === mySocketId}
                 isModerator={speaker.id === hostId}
+                onPress={manage(speaker.id)}
               />
             ))}
             {speakers.length === 0 && (
@@ -361,14 +382,68 @@ export default function RoomScreen({ navigation }: RoomScreenProps) {
                 isMe={listener.id === mySocketId}
                 handRaised={raisedIds.has(listener.id)}
                 size={56}
+                onPress={manage(listener.id)}
               />
             ))}
             {listeners.length === 0 && (
               <Text style={styles.emptyListenersText}>Henüz dinleyici yok</Text>
             )}
           </View>
+          {isHost && currentRoom.totalCount > 1 && (
+            <Text style={styles.manageHint}>
+              Kürsüden indirmek ya da odadan çıkarmak için kişiye dokun
+            </Text>
+          )}
         </View>
       </ScrollView>
+
+      <Modal
+        visible={Boolean(managed)}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setManagedId(null)}
+      >
+        <View style={styles.manageOverlay}>
+          {managed && (
+            <View style={styles.manageCard}>
+              <Text style={styles.manageTitle}>
+                {managed.avatar} {managed.name}
+              </Text>
+              {managedIsSpeaker && (
+                <TouchableOpacity
+                  style={styles.manageBtn}
+                  onPress={() => {
+                    removeFromStage(currentRoom.id, managed.id);
+                    setManagedId(null);
+                  }}
+                >
+                  <Ionicons name="arrow-down-circle" size={20} color={Colors.warning} />
+                  <Text style={styles.manageBtnText}>Kürsüden İndir</Text>
+                </TouchableOpacity>
+              )}
+              <TouchableOpacity
+                style={styles.manageBtn}
+                onPress={() => {
+                  removeFromRoom(currentRoom.id, managed.id);
+                  setManagedId(null);
+                }}
+              >
+                <Ionicons name="exit-outline" size={20} color={Colors.error} />
+                <Text style={[styles.manageBtnText, styles.manageDangerText]}>Odadan Çıkar</Text>
+              </TouchableOpacity>
+              <Text style={styles.manageNote}>
+                Çıkarılan kişi oda boşalana kadar geri giremez.
+              </Text>
+              <TouchableOpacity
+                style={styles.manageCancelBtn}
+                onPress={() => setManagedId(null)}
+              >
+                <Text style={styles.loadingBackText}>Vazgeç</Text>
+              </TouchableOpacity>
+            </View>
+          )}
+        </View>
+      </Modal>
 
       {micError && isSpeaker && (
         <Text style={styles.micErrorText}>
@@ -449,6 +524,60 @@ const styles = StyleSheet.create({
   loadingBackText: {
     color: Colors.textSecondary,
     fontWeight: "700",
+  },
+  manageHint: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    textAlign: "center",
+    marginTop: Spacing.md,
+  },
+  manageOverlay: {
+    flex: 1,
+    backgroundColor: "rgba(9, 10, 16, 0.85)",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: Spacing.lg,
+  },
+  manageCard: {
+    width: "100%",
+    maxWidth: 360,
+    backgroundColor: Colors.surface,
+    borderRadius: 24,
+    borderWidth: 1,
+    borderColor: Colors.border,
+    padding: Spacing.lg,
+    gap: Spacing.sm,
+  },
+  manageTitle: {
+    ...Typography.h3,
+    textAlign: "center",
+    marginBottom: Spacing.sm,
+  },
+  manageBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: Spacing.sm,
+    backgroundColor: Colors.surfaceElevated,
+    borderRadius: 14,
+    paddingVertical: 14,
+  },
+  manageBtnText: {
+    color: Colors.text,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  manageDangerText: {
+    color: Colors.error,
+  },
+  manageNote: {
+    color: Colors.textMuted,
+    fontSize: 11,
+    textAlign: "center",
+  },
+  manageCancelBtn: {
+    alignItems: "center",
+    paddingVertical: Spacing.sm,
   },
   audioStatusPill: {
     flexDirection: "row",

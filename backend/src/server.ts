@@ -13,10 +13,13 @@ import {
   QueueEntry,
   SocketData,
   Topic,
+  UserReport,
   VoiceRoom,
 } from "./types";
+import { createBucket, DEFAULT_RATE_LIMITS, RateLimits } from "./rateLimit";
 import {
   getString,
+  getStringList,
   isPlainObject,
   isValidSignal,
   LIMITS,
@@ -64,6 +67,12 @@ export interface DialoqServerOptions {
   /** Debounce for pushing the room list to every connected client. */
   roomsBroadcastDelayMs?: number;
   seedRooms?: boolean;
+  /** Per-connection message limits; anything over the limit is dropped. */
+  rateLimits?: Partial<RateLimits>;
+  /** Browser origins allowed to connect. Native apps are not affected by CORS. */
+  corsOrigin?: string | string[];
+  /** Called once per call when a participant reports the other one. */
+  onReport?: (report: UserReport) => void;
   logger?: Logger;
 }
 
@@ -77,17 +86,19 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
     rejectCooldownMs: options.rejectCooldownMs ?? 60_000,
     roomsBroadcastDelayMs: options.roomsBroadcastDelayMs ?? 200,
     seedRooms: options.seedRooms ?? true,
+    rateLimits: { ...DEFAULT_RATE_LIMITS, ...options.rateLimits },
+    corsOrigin: options.corsOrigin ?? "*",
   };
   const logger: Logger = options.logger ?? console;
   const startedAt = Date.now();
 
   const app = express();
-  app.use(cors());
-  app.use(express.json({ limit: "10kb" }));
+  app.disable("x-powered-by");
+  app.use(cors({ origin: opts.corsOrigin }));
 
   const httpServer = http.createServer(app);
   const io: AppServer = new Server(httpServer, {
-    cors: { origin: "*", methods: ["GET", "POST"] },
+    cors: { origin: opts.corsOrigin, methods: ["GET", "POST"] },
     // SDP offers are a few KB; nothing legitimate comes close to this.
     maxHttpBufferSize: 100_000,
   });
@@ -97,7 +108,8 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
     proposals: new Map<string, ActiveProposal>(),
     calls: new Map<string, ActiveCall>(),
     rooms: new Map<string, VoiceRoom>(),
-    rejections: new Map<string, number>(),
+    /** Pairs on cooldown after a rejection, with the timer that ends it. */
+    rejections: new Map<string, NodeJS.Timeout>(),
   };
 
   let roomsBroadcastTimer: NodeJS.Timeout | null = null;
@@ -109,17 +121,21 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
   // Matchmaking
   // ---------------------------------------------------------------------------
 
-  const pairKey = (a: string, b: string) => [a, b].sort().join("|");
+  /** Stable across reconnects when the client sent an id. */
+  const identity = (p: Participant) => p.user.id ?? p.socketId;
+  const pairKey = (a: Participant, b: Participant) => [identity(a), identity(b)].sort().join("|");
 
-  function wasRecentlyRejected(a: string, b: string): boolean {
+  function startRejectCooldown(a: Participant, b: Participant) {
     const key = pairKey(a, b);
-    const expiresAt = state.rejections.get(key);
-    if (expiresAt === undefined) return false;
-    if (expiresAt <= Date.now()) {
-      state.rejections.delete(key);
-      return false;
-    }
-    return true;
+    clearTimeout(state.rejections.get(key));
+    state.rejections.set(
+      key,
+      setTimeout(() => {
+        state.rejections.delete(key);
+        // Both may have been waiting in the queue for the cooldown to pass.
+        runMatchmaking();
+      }, opts.rejectCooldownMs),
+    );
   }
 
   const filterAccepts = (filter: string, profession: string) =>
@@ -135,11 +151,12 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
       for (let j = i + 1; j < state.queue.length; j++) {
         const b = state.queue[j];
         const compatible =
+          identity(a) !== identity(b) &&
+          !a.blockedIds.has(identity(b)) &&
+          !b.blockedIds.has(identity(a)) &&
           filterAccepts(a.filter, b.user.profession) &&
           filterAccepts(b.filter, a.user.profession);
-        if (!compatible || wasRecentlyRejected(a.socketId, b.socketId)) {
-          continue;
-        }
+        if (!compatible || state.rejections.has(pairKey(a, b))) continue;
         state.queue.splice(j, 1);
         state.queue.splice(i, 1);
         proposeMatch(a, b);
@@ -233,6 +250,7 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
       const socket = getSocket(me.socketId);
       if (socket) {
         socket.data.callId = call.id;
+        socket.data.reportableCall = { id: call.id, me, partner };
         socket.join(call.id);
       }
       io.to(me.socketId).emit("matchApproved", {
@@ -353,6 +371,12 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
     return room && isMember(room, socket.id) ? room : null;
   }
 
+  /** The sender's current room, only if they are its moderator (first speaker). */
+  function moderatedRoom(socket: AppSocket, payload: Payload): VoiceRoom | null {
+    const room = currentRoom(socket, payload);
+    return room?.speakers[0]?.socketId === socket.id ? room : null;
+  }
+
   function leaveCurrentRoom(socket: AppSocket) {
     const roomId = socket.data.voiceRoomId;
     if (!roomId) return;
@@ -365,7 +389,9 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
     room.listeners = room.listeners.filter((l) => l.socketId !== socket.id);
     room.handRaises = room.handRaises.filter((id) => id !== socket.id);
 
-    if (room.speakers.length + room.listeners.length === 0 && !room.persistent) {
+    const isEmpty = room.speakers.length + room.listeners.length === 0;
+    if (isEmpty) room.bannedIds.clear();
+    if (isEmpty && !room.persistent) {
       state.rooms.delete(roomId);
       scheduleRoomsBroadcast();
       logger.log(`Voice room closed: ${roomId}`);
@@ -387,6 +413,14 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
     broadcastRoomState(room);
   }
 
+  function moveSpeakerToListeners(room: VoiceRoom, socketId: string): boolean {
+    const index = room.speakers.findIndex((s) => s.socketId === socketId);
+    if (index === -1) return false;
+    const [participant] = room.speakers.splice(index, 1);
+    room.listeners.push(participant);
+    return true;
+  }
+
   function moveListenerToStage(room: VoiceRoom, socketId: string): boolean {
     const index = room.listeners.findIndex((l) => l.socketId === socketId);
     if (index === -1 || room.speakers.length >= opts.maxSpeakers) return false;
@@ -406,6 +440,7 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
         speakers: [],
         listeners: [],
         handRaises: [],
+        bannedIds: new Set(),
         persistent: true,
         createdAt: startedAt,
       });
@@ -419,12 +454,29 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
   io.on("connection", (socket: AppSocket) => {
     logger.log(`Socket connected: ${socket.id}`);
 
+    const buckets = {
+      actions: createBucket(opts.rateLimits.actions),
+      signals: createBucket(opts.rateLimits.signals),
+      roomCreation: createBucket(opts.rateLimits.roomCreation),
+    };
+    let rateLimitLogged = false;
+
     /**
      * Registers a handler that always receives an object payload and can never
-     * take the process down: a malformed message is logged and dropped.
+     * take the process down: a malformed message is logged and dropped, and so
+     * is anything over the connection's rate limit.
      */
-    const on = (event: string, handler: (payload: Payload) => void) => {
+    const on = (
+      event: string,
+      handler: (payload: Payload) => void,
+      bucket: "actions" | "signals" = "actions",
+    ) => {
       socket.on(event, (raw: unknown) => {
+        if (!buckets[bucket].take()) {
+          if (!rateLimitLogged) logger.warn(`Rate limit exceeded by ${socket.id} ("${event}")`);
+          rateLimitLogged = true;
+          return;
+        }
         try {
           handler(isPlainObject(raw) ? raw : {});
         } catch (err) {
@@ -445,7 +497,10 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
 
       const filter = getString(payload, "filter", LIMITS.filter) || ANY_FILTER;
       removeFromQueue(socket.id);
-      state.queue.push({ socketId: socket.id, user, filter, joinedAt: Date.now() });
+      const blockedIds = new Set(
+        getStringList(payload, "blockedIds", LIMITS.blockedIds, LIMITS.id),
+      );
+      state.queue.push({ socketId: socket.id, user, filter, blockedIds, joinedAt: Date.now() });
       logger.log(
         `Queue join: ${user.name} (${user.profession}) seeking [${filter}]. Queue: ${state.queue.length}`,
       );
@@ -473,10 +528,7 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
     on("rejectMatch", (payload) => {
       const proposal = state.proposals.get(getString(payload, "proposedMatchId", 100));
       if (!proposal || !proposalParticipant(proposal, socket.id)) return;
-      state.rejections.set(
-        pairKey(proposal.user1.socketId, proposal.user2.socketId),
-        Date.now() + opts.rejectCooldownMs,
-      );
+      startRejectCooldown(proposal.user1, proposal.user2);
       cancelProposal(proposal.id, "rejected");
     });
 
@@ -489,7 +541,7 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
         senderId: socket.id,
         signal: payload.signal,
       });
-    });
+    }, "signals");
 
     on("extendCall", (payload) => {
       const ctx = callContext(socket, payload);
@@ -533,6 +585,21 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
       endCall(ctx.call, socket.id);
     });
 
+    // Works after the call has ended too: the other side may hang up while the
+    // user is still confirming the report.
+    on("reportUser", (payload) => {
+      const call = socket.data.reportableCall;
+      if (!call || call.id !== getString(payload, "callRoomId", 100)) return;
+      socket.data.reportableCall = undefined;
+      logger.warn(`User reported: ${identity(call.partner)} by ${identity(call.me)} (${call.id})`);
+      options.onReport?.({
+        at: new Date().toISOString(),
+        callId: call.id,
+        reporter: call.me.user,
+        reported: call.partner.user,
+      });
+    });
+
     // --- Voice rooms -------------------------------------------------------
 
     on("getVoiceRooms", () => {
@@ -543,6 +610,12 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
       const user = sanitizeUser(payload.user);
       if (!user) {
         socket.emit("voiceRoomError", { message: "Geçersiz profil bilgisi" });
+        return;
+      }
+      if (!buckets.roomCreation.take()) {
+        socket.emit("voiceRoomError", {
+          message: "Çok sık oda açıyorsun. Biraz bekleyip tekrar dene.",
+        });
         return;
       }
       leaveCurrentRoom(socket);
@@ -556,6 +629,7 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
         speakers: [],
         listeners: [],
         handRaises: [],
+        bannedIds: new Set(),
         persistent: false,
         createdAt: Date.now(),
       };
@@ -574,6 +648,13 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
       const user = sanitizeUser(payload.user);
       if (!user) {
         socket.emit("voiceRoomError", { message: "Geçersiz profil bilgisi", roomId });
+        return;
+      }
+      if (room.bannedIds.has(identity({ socketId: socket.id, user }))) {
+        socket.emit("voiceRoomError", {
+          message: "Moderatör seni bu odadan çıkardığı için şu an katılamazsın.",
+          roomId,
+        });
         return;
       }
       // Everyone enters as a listener: the microphone is only opened after
@@ -609,20 +690,38 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
 
     on("leaveStageSeat", (payload) => {
       const room = currentRoom(socket, payload);
-      if (!room) return;
-      const index = room.speakers.findIndex((s) => s.socketId === socket.id);
-      if (index === -1) return;
-      const [participant] = room.speakers.splice(index, 1);
-      room.listeners.push(participant);
-      broadcastRoomState(room);
+      if (room && moveSpeakerToListeners(room, socket.id)) broadcastRoomState(room);
     });
 
     on("approveHandRaise", (payload) => {
-      const room = currentRoom(socket, payload);
-      if (!room || room.speakers[0]?.socketId !== socket.id) return;
+      const room = moderatedRoom(socket, payload);
+      if (!room) return;
       const targetId = getString(payload, "targetId", LIMITS.socketId);
       if (!room.handRaises.includes(targetId)) return;
       if (moveListenerToStage(room, targetId)) broadcastRoomState(room);
+    });
+
+    on("removeFromStage", (payload) => {
+      const room = moderatedRoom(socket, payload);
+      const targetId = getString(payload, "targetId", LIMITS.socketId);
+      if (!room || targetId === socket.id) return;
+      if (moveSpeakerToListeners(room, targetId)) broadcastRoomState(room);
+    });
+
+    on("removeFromRoom", (payload) => {
+      const room = moderatedRoom(socket, payload);
+      const targetId = getString(payload, "targetId", LIMITS.socketId);
+      if (!room || targetId === socket.id) return;
+      const target = [...room.speakers, ...room.listeners].find((p) => p.socketId === targetId);
+      const targetSocket = getSocket(targetId);
+      if (!target || !targetSocket) return;
+      room.bannedIds.add(identity(target));
+      leaveCurrentRoom(targetSocket);
+      targetSocket.emit("voiceRoomError", {
+        message: "Moderatör seni odadan çıkardı.",
+        roomId: room.id,
+      });
+      logger.log(`Removed from room ${room.id}: ${identity(target)}`);
     });
 
     on("room-webrtc-signal", (payload) => {
@@ -634,7 +733,7 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
         senderId: socket.id,
         signal: payload.signal,
       });
-    });
+    }, "signals");
 
     // --- Cleanup -------------------------------------------------------------
 
@@ -699,6 +798,7 @@ export function createDialoqServer(options: DialoqServerOptions = {}) {
   function close(): Promise<void> {
     if (roomsBroadcastTimer) clearTimeout(roomsBroadcastTimer);
     for (const proposal of state.proposals.values()) clearTimeout(proposal.timeout);
+    for (const timer of state.rejections.values()) clearTimeout(timer);
     return new Promise((resolve) => {
       io.close(() => resolve());
     });

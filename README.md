@@ -1,6 +1,6 @@
 # Dialoq
 
-[![CI](https://github.com/BoxuDev/vadiden/actions/workflows/ci.yml/badge.svg)](https://github.com/BoxuDev/vadiden/actions/workflows/ci.yml)
+[![CI](https://github.com/MihrimatriX/dialoq/actions/workflows/ci.yml/badge.svg)](https://github.com/MihrimatriX/dialoq/actions/workflows/ci.yml)
 
 **Farklı meslekler, nitelikli sesli diyaloglar.** Hızlı sesli eşleşme ve **canlı tematik ses odaları** sunan React Native (Expo) uygulaması.
 
@@ -22,6 +22,7 @@ Mesleğine göre filtrele, saniyeler içinde biriyle eşleş, 10 saniye içinde 
 - [Proje yapısı](#proje-yapısı)
 - [Sunucu API'si](#sunucu-apisi)
 - [Ortam değişkenleri](#ortam-değişkenleri)
+- [Yayına alma](#yayına-alma)
 - [Sorun giderme](#sorun-giderme)
 - [Bilinen sınırlamalar](#bilinen-sınırlamalar)
 
@@ -34,7 +35,8 @@ Mesleğine göre filtrele, saniyeler içinde biriyle eşleş, 10 saniye içinde 
 | ⚡ **Hızlı Eşleş** | Meslek filtresiyle kuyruğa gir; iki tarafın filtresi de uyuşunca eşleşme önerisi gelir. Reddedilen bir kişiyle kısa süre tekrar eşleşmezsin. |
 | ✅ **Karşılıklı onay** | 10 saniyelik geri sayım; karşı taraf kabul edince anında görürsün. |
 | 🎧 **Sesli görüşme** | WebRTC ile uçtan uca (P2P) ses, 45 sn süre, **+30 sn** uzatma, mikrofon/hoparlör kontrolü, karşı tarafın sessiz olduğunu görme. |
-| 🤝 **Arkadaş ekle** | Görüşmede iki taraf da isterse arkadaşlık kurulur; liste cihazda saklanır, basılı tutarak silinir. |
+| 🤝 **Arkadaş ekle** | Görüşmede iki taraf da isterse arkadaşlık kurulur; liste cihazda saklanır, profilden silinebilir. |
+| 🚩 **Şikayet et ve engelle** | Görüşmedeki bayrak düğmesi kişiyi sunucuya bildirir, görüşmeyi bitirir ve onunla bir daha eşleştirmez. Engel profilden kaldırılabilir. |
 | 🎙️ **Ses odaları** | Hazır odalar + kendi odanı aç. Kürsü (8 konuşmacı) + dinleyiciler, el kaldırma, moderatör onayı. |
 | 👤 **Profil** | Rumuz, meslek, avatar ve kısa bio. |
 | 🔁 **Dayanıklılık** | Bağlantı koparsa otomatik yeniden bağlanma; kuyruk araması ve oda üyeliği kendiliğinden devam eder. |
@@ -44,7 +46,7 @@ Mesleğine göre filtrele, saniyeler içinde biriyle eşleş, 10 saniye içinde 
 
 ### Gereksinimler
 
-- **Node.js 18+** (CI'da Node 22 kullanılıyor)
+- **Node.js 22.13+, 24.3+ ya da 26+** (Expo SDK 58 tek sayılı sürümleri desteklemez)
 - Telefonda **[Expo Go](https://expo.dev/go)** ya da Android emülatörü / iOS simülatörü
 - Fiziksel cihazla test ediyorsan bilgisayar ve telefon **aynı Wi-Fi ağında** olmalı
 
@@ -102,7 +104,7 @@ Eşleşme için iki kullanıcı gerekir. En kolay yol: telefonda Expo Go **ve** 
 └──────────────────────────────┘
 ```
 
-- **Mobil:** Expo SDK 56, React Native 0.85, React Navigation 7, Socket.IO client
+- **Mobil:** Expo SDK 58, React Native 0.88, React Navigation 7, Socket.IO client
 - **Ses:** React Native'de yerleşik WebRTC olmadığından ses motoru, görünmez bir WebView içinde tarayıcının WebRTC'sini kullanır. Web'de aynı sayfa bir `iframe` içinde çalışır (`src/components/AudioBridge*.tsx`). Sayfa hazır olmadan gönderilen sinyaller kaybolmaz, kuyrukta bekler.
 - **Backend:** Express + Socket.IO; tüm durum bellekte tutulur. Sunucu sesi taşımaz, yalnızca sinyalleri ilgili kişiye iletir.
 
@@ -134,6 +136,7 @@ sequenceDiagram
 
 - Odaya giren herkes **dinleyici** olarak başlar; mikrofon sadece kürsüye çıkınca açılır.
 - Kürsüde kimse yoksa ilk isteyen doğrudan kürsüye çıkar ve **moderatör** olur. Aksi halde el kaldırılır, moderatör **Kürsüye Al** ile onaylar. El indirilebilir.
+- Moderatör bir kişiye dokunarak onu kürsüden indirebilir ya da odadan çıkarabilir. Çıkarılan kişi oda boşalana kadar geri giremez.
 - Moderatör ayrılırsa sıradaki konuşmacı moderatör olur. Kullanıcıların açtığı odalar boşalınca kapanır; hazır odalar hep açık kalır.
 - Ses topolojisi: konuşmacılar arasında tam örgü (mesh), her dinleyiciden her konuşmacıya yalnızca alıcı bir bağlantı. Teklifi (offer) kimin göndereceği her çift için sabittir, böylece iki taraf aynı anda teklif gönderip çakışmaz. Biri kürsüye çıkınca/inince bağlantılar oturum kimliğiyle yeniden kurulur; kopan bağlantılar otomatik yenilenir.
 
@@ -141,6 +144,8 @@ sequenceDiagram
 
 - Sunucuya gelen her mesaj doğrulanır: bozuk veya kötü niyetli bir mesaj sunucuyu **çökertemez**, profil alanları kırpılır ve uzunlukları sınırlanır.
 - Görüşme ve oda olayları yalnızca o görüşmenin/odanın üyelerinden kabul edilir (başkası görüşmeni bitiremez, süreni uzatamaz, sinyal dinleyemez).
+- Her bağlantı için hız sınırı vardır: kullanıcı işlemleri, WebRTC sinyalleri ve oda açma ayrı ayrı sınırlanır, sınırı aşan mesajlar yok sayılır (`backend/src/rateLimit.ts`).
+- Şikayetler `REPORTS_FILE` dosyasına satır satır JSON olarak yazılır. Bir görüşme için en fazla bir şikayet kabul edilir.
 - Kimlikler `crypto.randomUUID()` ile üretilir; aynı milisaniyede oluşan eşleşmeler çakışmaz.
 - İstemci, bağlantı koptuğunda görüşmeyi düzgünce kapatır; yeniden bağlanınca kuyruk aramasına ve odaya kendiliğinden geri döner. Android geri tuşu dahil ekrandan her çıkış, görüşmeyi/oda üyeliğini sunucuda da sonlandırır.
 
@@ -176,14 +181,14 @@ Playwright, backend'i ve uygulamanın web derlemesini başlatır; iki ayrı tara
 
 İlk çalıştırmada web derlemesi ~1 dk sürer; tekrar çalıştırmalarda `SKIP_WEB_BUILD=1` ile önceki derleme kullanılabilir. Playwright tarayıcısı yoksa: `npx playwright install chromium`.
 
-Tüm testler her push/PR'da GitHub Actions'ta çalışır (`.github/workflows/ci.yml`).
+Tip kontrolü, backend testleri ve `npm audit` her push/PR'da GitHub Actions'ta çalışır (`.github/workflows/ci.yml`). Uçtan uca testler yerelde çalıştırılır.
 
 ---
 
 ## Proje yapısı
 
 ```
-vadiden/
+dialoq/
 ├── App.tsx                      # Giriş noktası
 ├── src/
 │   ├── context/AppContext.tsx   # Socket bağlantısı, eşleşme/görüşme/oda durumu, kalıcı profil
@@ -203,6 +208,7 @@ vadiden/
 │   ├── src/
 │   │   ├── index.ts             # Sunucuyu başlatır (PORT, HOST)
 │   │   ├── server.ts            # createDialoqServer(): tüm Socket.IO mantığı
+│   │   ├── rateLimit.ts         # Bağlantı başına hız sınırı
 │   │   └── validation.ts        # Girdi doğrulama
 │   └── test/                    # Backend testleri
 ├── e2e/                         # Playwright testleri + web derleme sunucusu
@@ -227,19 +233,22 @@ vadiden/
 
 | Olay | Veri | Açıklama |
 | --- | --- | --- |
-| `joinQueue` / `leaveQueue` | `{ user, filter }` | Eşleşme kuyruğuna gir / çık |
+| `joinQueue` / `leaveQueue` | `{ user, filter, blockedIds? }` | Eşleşme kuyruğuna gir / çık |
 | `approveMatch` / `rejectMatch` | `{ proposedMatchId }` | Öneriyi kabul / reddet |
 | `webrtc-signal` | `{ callRoomId, targetId, signal }` | 1'e 1 WebRTC sinyali |
 | `extendCall` | `{ callRoomId }` | +30 sn |
 | `sendFriendRequest` | `{ callRoomId }` | Arkadaşlık iste / kabul et (`acceptFriendRequest` eş anlamlı) |
 | `toggleMute` | `{ callRoomId, isMuted }` | Mikrofon durumunu karşıya bildir |
 | `endCall` | `{ callRoomId }` | Görüşmeyi bitir |
+| `reportUser` | `{ callRoomId }` | Son görüşmedeki kişiyi şikayet et |
 | `getVoiceRooms` | – | Oda listesini iste |
 | `createVoiceRoom` | `{ title, topic, topicEmoji, user }` | Oda aç (önceki odadan çıkılır) |
 | `joinVoiceRoom` / `leaveVoiceRoom` | `{ roomId, user? }` | Odaya gir / çık |
 | `requestStage` / `lowerHand` | `{ roomId }` | El kaldır (boş kürsüde doğrudan çık) / el indir |
 | `leaveStageSeat` | `{ roomId }` | Kürsüden in |
 | `approveHandRaise` | `{ roomId, targetId }` | (Moderatör) dinleyiciyi kürsüye al |
+| `removeFromStage` | `{ roomId, targetId }` | (Moderatör) konuşmacıyı kürsüden indir |
+| `removeFromRoom` | `{ roomId, targetId }` | (Moderatör) kişiyi odadan çıkar |
 | `room-webrtc-signal` | `{ roomId, targetId, signal }` | Oda içi WebRTC sinyali |
 
 **Sunucu → istemci**
@@ -258,7 +267,7 @@ vadiden/
 | `callEnded` | Karşı taraf kapattı ya da bağlantısı koptu |
 | `voiceRoomsList` | Güncel oda listesi (değişikliklerde herkese yayınlanır) |
 | `voiceRoomJoined` / `roomStateUpdated` / `voiceRoomLeft` | Oda durumu |
-| `voiceRoomError` | Ör. `Oda bulunamadı` |
+| `voiceRoomError` | Ör. `Oda bulunamadı`, `Moderatör seni odadan çıkardı.` |
 
 ---
 
@@ -271,6 +280,22 @@ vadiden/
 | `EXPO_PUBLIC_TURN_USERNAME` / `EXPO_PUBLIC_TURN_CREDENTIAL` | uygulama | – | TURN kimlik bilgileri |
 | `PORT` | backend | `3000` | Dinlenen port |
 | `HOST` | backend | `0.0.0.0` | Dinlenen arayüz |
+| `CORS_ORIGIN` | backend | `*` | Tarayıcıdan bağlanabilecek adresler (virgülle birden fazla). Mobil uygulamayı etkilemez. |
+| `REPORTS_FILE` | backend | `reports.jsonl` | Şikayetlerin yazıldığı dosya |
+
+---
+
+## Yayına alma
+
+1. **Backend'i HTTPS arkasında çalıştır.** Mağaza derlemelerinde Android ve iOS şifresiz `http://` bağlantıyı varsayılan olarak engeller. Ters proxy (Nginx, Caddy vb.) WebSocket yükseltmesini de iletmelidir.
+   ```bash
+   cd backend && npm ci && npm run build && node dist/index.js
+   ```
+2. **Web sürümünü yayınlıyorsan** `CORS_ORIGIN` değerini kendi alan adına ayarla.
+3. **Uygulamayı derlemeden önce** `EXPO_PUBLIC_SOCKET_SERVER_URL=https://...` değerini tanımla. Otomatik adres bulma yalnızca geliştirme sırasında çalışır.
+4. **TURN sunucusu tanımla.** Mobil veride ses bağlantısı çoğu zaman buna bağlıdır.
+
+> `EXPO_PUBLIC_*` değerleri uygulamanın içine gömülür ve herkes tarafından okunabilir. TURN için kotası sınırlı bir hesap kullan.
 
 ---
 
@@ -293,4 +318,5 @@ vadiden/
 - **Hesap sistemi yok:** Profil ve arkadaş listesi cihazda (AsyncStorage) tutulur, sunucuda senkronize edilmez.
 - **Mesajlaşma:** Arkadaşlar arası DM henüz yok.
 - **Ölçek:** Ses odaları mesh topolojisi kullanır; kürsü 8 konuşmacıyla sınırlıdır. Çok büyük odalar için SFU (ör. LiveKit, mediasoup) gerekir.
-- **Kötüye kullanım koruması:** Girdi doğrulaması ve yetki kontrolleri var, ancak hız sınırlama (rate limiting) ve raporlama/engelleme henüz yok.
+- **Odalarda şikayet yok:** Şikayet ve engelleme yalnızca birebir görüşmelerde vardır; odalarda moderatör kişiyi odadan çıkarabilir.
+- **Engelleme cihaz kimliğine bağlı:** Hesap sistemi olmadığından, uygulamayı silip yeniden kuran biri yeni bir kimlik alır. Hız sınırı da IP başına değil, bağlantı başınadır.
